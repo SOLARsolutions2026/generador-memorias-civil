@@ -61,9 +61,14 @@ function zapata(z, servicio, resistencia){
     const Bm = B/1000, Lm = L/1000, kx = 6*(My/P)/Bm, ky = 6*(Mx/P)/Lm, k = kx + ky;
     if(!(P > 0)) return { qmax:0, qmin:0, k, cont:1, lineal:true };
     if(k <= 1 + 1e-9) return { qmax:P/A*(1 + k), qmin:P/A*(1 - k), k, cont:1, lineal:true };
-    const n = 80, dxg = Bm/n, dyg = Lm/n, dA = dxg*dyg;
+    // Uniaxial: fórmula exacta (triángulo de presiones)
+    if(Math.abs(Mx) < 1e-6*P*Lm){ const e = Math.abs(My/P); return e < Bm/2 ? { qmax:2*P/(3*Lm*(Bm/2 - e)), qmin:0, k, cont:Math.min(1, 3*(Bm/2 - e)/Bm), lineal:false } : { qmax:Infinity, qmin:0, k, cont:0, lineal:false, fuera:true }; }
+    if(Math.abs(My) < 1e-6*P*Bm){ const e = Math.abs(Mx/P); return e < Lm/2 ? { qmax:2*P/(3*Bm*(Lm/2 - e)), qmin:0, k, cont:Math.min(1, 3*(Lm/2 - e)/Lm), lineal:false } : { qmax:Infinity, qmin:0, k, cont:0, lineal:false, fuera:true }; }
+    const n = 40, dxg = Bm/n, dyg = Lm/n, dA = dxg*dyg;
     let q0 = P/A, a = 12*My/(Bm**3*Lm), b = 12*Mx/(Lm**3*Bm), ok = false;
-    for(let it = 0; it < 200 && !ok; it++){
+    // La resultante fuera de la zapata no tiene solución: se descarta sin iterar
+    if(Math.abs(My/P) >= Bm/2 || Math.abs(Mx/P) >= Lm/2 ) return { qmax:Infinity, qmin:0, k, cont:0, lineal:false, fuera:true };
+    for(let it = 0; it < 40 && !ok; it++){
       let F = [0, 0, 0], J = [[0,0,0],[0,0,0],[0,0,0]];
       for(let i = 0; i < n; i++) for(let j = 0; j < n; j++){
         const x = -Bm/2 + (i + 0.5)*dxg, y = -Lm/2 + (j + 0.5)*dyg, q = q0 + a*x + b*y;
@@ -85,23 +90,26 @@ function zapata(z, servicio, resistencia){
     return { qmax:qm, qmin:0, k, cont:nc/(n*n), lineal:false };
   };
   // Z1 — presión de contacto con cargas de servicio (q = P/A ± 6M/…; e dentro del núcleo)
-  let serv = null;
-  for(const f of servicio){
-    const c = cargas(f, brazoS), P = c.P + Wz + Wp + Ws + Wq;
+  // La presión lineal P/A·(1 + k) nunca supera a la real sin tracción: se resuelve sin tracción solo en las filas que pueden controlar
+  // (de mayor a menor presión lineal, hasta que la siguiente ya no pueda superar la mayor encontrada). 29-nov: antes se resolvía en todas
+  // las filas y con la 💡 (que recalcula la zapata muchas veces) la pantalla quedaba en «Calculando…».
+  const peor = lista => { let mejor = null;
+    lista.sort((a, b) => b.qlin - a.qlin);
+    for(const x of lista){ if(mejor && x.qlin <= mejor.qmax) break;
+      const st = x.k <= 1 + 1e-9 ? { qmax:x.qlin, qmin:x.P/A*(1 - x.k), k:x.k, cont:1, lineal:true } : sinTraccion(x.P, x.Mx, x.My);
+      const r = { ...x, qmax:st.qmax, qmin:st.qmin, sinT:!st.lineal, cont:st.cont, fuera:!!st.fuera };
+      if(!mejor || r.qmax > mejor.qmax) mejor = r; if(r.fuera) break; }
+    return mejor; };
+  const lsS = servicio.map(f => { const c = cargas(f, brazoS), P = c.P + Wz + Wp + Ws + Wq;
     const Mx = c.Mx + c.P*yc/1000, My = c.My + c.P*xc/1000;          // + momento por la excentricidad del pedestal
-    const ex = My/P, ey = Mx/P, st = sinTraccion(P, Mx, My), k = st.k;
-    const qmax = st.qmax, qmin = st.qmin;
-    const r = { f, P, Mx, My, ex, ey, qmax, qmin, nucleo:k <= 1 + 1e-9, rel:qmax/qa, sinT:!st.lineal, cont:st.cont, fuera:!!st.fuera };
-    if(!serv || r.qmax > serv.qmax) serv = r;
-  }
+    const k = 6*(My/P)/(B/1000) + 6*(Mx/P)/(L/1000); return { f, P, Mx, My, ex:My/P, ey:Mx/P, k, qlin:P/A*(1 + k) }; });
+  const serv = peor(lsS);
+  if(serv){ serv.nucleo = lsS.every(x => x.k <= 1 + 1e-9) ? true : serv.k <= 1 + 1e-9; serv.rel = serv.qmax/qa; }
   // Presión última neta (cargas mayoradas del apoyo, sin pesos propios que se cancelan con el suelo)
   const dx = h - rec - barra(z.barX)[0]/2, dy = h - rec - barra(z.barX)[0] - barra(z.barY)[0]/2, dm = (dx + dy)/2;
-  let ult = null;
-  for(const f of resistencia){
-    const c = cargas(f, brazoU), P = c.P, Mx = c.Mx + P*yc/1000, My = c.My + P*xc/1000;
-    const st = sinTraccion(P, Mx, My), qu = st.qmax;
-    if(!ult || qu > ult.qu) ult = { f, P, Mx, My, qu, quMin:st.qmin, sinT:!st.lineal, cont:st.cont, fuera:!!st.fuera };
-  }
+  const lsU = resistencia.map(f => { const c = cargas(f, brazoU), P = c.P, Mx = c.Mx + P*yc/1000, My = c.My + P*xc/1000;
+    const k = P > 0 ? 6*(My/P)/(B/1000) + 6*(Mx/P)/(L/1000) : 0; return { f, P, Mx, My, k, qlin:P > 0 ? P/A*(1 + k) : 0 }; });
+  const uu = peor(lsU), ult = uu && { f:uu.f, P:uu.P, Mx:uu.Mx, My:uu.My, qu:uu.qmax, quMin:uu.qmin, sinT:uu.sinT, cont:uu.cont, fuera:uu.fuera };
   const qu = ult.qu/1000;                                              // kN/m² → N/mm²·… (qu en MPa = kN/m² /1000)
   // Voladizos desde la cara del pedestal (si el pedestal está en un borde, el voladizo es el lado largo)
   const vx = pos === 'centrada' ? (B - bx)/2 : B - bx, vy = pos === 'esquinera' ? L - by : (L - by)/2;
