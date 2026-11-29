@@ -109,7 +109,12 @@ function zapata(z, servicio, resistencia){
   const dx = h - rec - barra(z.barX)[0]/2, dy = h - rec - barra(z.barX)[0] - barra(z.barY)[0]/2, dm = (dx + dy)/2;
   const lsU = resistencia.map(f => { const c = cargas(f, brazoU), P = c.P, Mx = c.Mx + P*yc/1000, My = c.My + P*xc/1000;
     const k = P > 0 ? 6*(My/P)/(B/1000) + 6*(Mx/P)/(L/1000) : 0; return { f, P, Mx, My, k, qlin:P > 0 ? P/A*(1 + k) : 0 }; });
-  const uu = peor(lsU), ult = uu && { f:uu.f, P:uu.P, Mx:uu.Mx, My:uu.My, qu:uu.qmax, quMin:uu.qmin, sinT:uu.sinT, cont:uu.cont, fuera:uu.fuera };
+  // Con cargas mayoradas netas (sin pesos propios) una fila de sismo o impacto con poca carga vertical puede sacar la resultante de la zapata
+  // (qu = ∞ → cortante y flexión NaN y la pantalla quedaba en «Calculando…», 29-nov): esas filas se diseñan con la presión lineal, como antes.
+  const fueraZ = x => x.P > 0 && (Math.abs(x.My/x.P) >= B/2000 || Math.abs(x.Mx/x.P) >= L/2000);
+  const lsU2 = lsU.map(x => x.k > 1 + 1e-9 && fueraZ(x) ? { ...x, k:0.999999, _lin:true } : x);
+  let uu = peor(lsU2); if(uu && uu.fuera) uu = { ...lsU.reduce((a, b) => b.qlin > a.qlin ? b : a), _lin:true };
+  const ult = uu && { f:uu.f, P:uu.P, Mx:uu.Mx, My:uu.My, qu:uu._lin ? uu.qlin : uu.qmax, quMin:uu._lin ? uu.P/A*(1 - lsU.find(x => x.f === uu.f).k) : uu.qmin, sinT:uu._lin ? false : uu.sinT, cont:uu.cont, fuera:false, lin:!!uu._lin };
   const qu = ult.qu/1000;                                              // kN/m² → N/mm²·… (qu en MPa = kN/m² /1000)
   // Voladizos desde la cara del pedestal (si el pedestal está en un borde, el voladizo es el lado largo)
   const vx = pos === 'centrada' ? (B - bx)/2 : B - bx, vy = pos === 'esquinera' ? L - by : (L - by)/2;
