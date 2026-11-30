@@ -292,7 +292,9 @@ function memDoc(ctx, ed){
       if(!R?.ok) continue;
       H(4, `${e.nom} — ${nomSec(e)}${e.desc ? ' (' + e.desc + ')' : ''}`);
       T('met.' + e.id, `El perfil ${e.nom} (${nomSec(e)}, acero ${e.acero}) ${/col/i.test(e.desc || '') ? 'corresponde a las columnas, que reciben las cargas de las vigas y las transmiten a la cimentación' : /viga/i.test(e.desc || '') ? 'corresponde a las vigas, que reciben las cargas de las correas y de la cubierta y las llevan a las columnas' : /diag/i.test(e.desc || '') ? 'corresponde a los elementos de arriostramiento, que controlan las deformaciones laterales' : 'hace parte del sistema estructural'}. Con la combinación que controla, la relación demanda / capacidad máxima es ${fx(R.ratio, 3)}: el elemento ${R.cumple ? 'cumple' : 'NO cumple'} con las solicitaciones.`);
-      fig('met.' + e.id, `Elemento ${e.nom}: combinación con mayor solicitación`, '');
+      // Sin imagen de Amo: el dibujo de la sección con sus cotas y propiedades del Anexo D (29-nov, pedido de Amo)
+      const secD = R.s && typeof svgSeccion === 'function' ? `<div class="ax-mapas" style="grid-template-columns:1fr 1.5fr;align-items:center"><figure>${svgSeccion(R.s)}</figure><table class="ax-kv">${(ps => ps.filter((_, i) => i % 2 === 0).map((q, i) => `<tr><td>${q[0]}</td><td>${q[1]}</td>${ps[2*i+1] ? `<td>${ps[2*i+1][0]}</td><td>${ps[2*i+1][1]}</td>` : '<td></td><td></td>'}</tr>`).join(''))(propsSeccion(R.s))}</table></div>` : '';
+      fig('met.' + e.id, ctx.urls['met.' + e.id] ? `Elemento ${e.nom}: combinación con mayor solicitación` : `Sección del elemento ${e.nom} (${nomSec(e)}) y sus propiedades`, secD);
       tabla(['Chequeo', 'Demanda', 'Capacidad φRn', 'Relación', 'Verificación'], Object.entries(CHK).filter(([k]) => R.checks[k]).map(([k, [n, ref, u, cap, dem]]) => { const ch = R.checks[k], fl = ch.f;
         return [`${n} (${k === 'int' ? fl.ec : ref})`, k === 'int' ? `${fx(fl.pr, 3)} / ${fx(fl.mm, 3)}` : `${fx(dem(fl), 2)} ${u}`, k === 'int' ? '≤ 1.00' : `${fx(cap(R), 2)} ${u}`, fx(ch.r, 3), ch.r <= 1 ? 'Cumple' : '<b>No cumple</b>']; }), `Resumen de diseño del elemento ${e.nom}, sección ${nomSec(e)}`);
       const fd = e.res?.fl; if(fd?.ok){
@@ -314,7 +316,7 @@ function memDoc(ctx, ed){
     for(const { z, X } of ctx.zap){ if(!X?.ok) continue;
       H(4, `Zapata ${z.nom} — ${fx(X.B / 1000, 2)} × ${fx(X.L / 1000, 2)} × ${fx(X.h / 1000, 2)} m`);
       T('zap.' + z.id, `La zapata ${z.nom} (${z.pos}) de ${fx(X.B / 1000, 2)} × ${fx(X.L / 1000, 2)} m y ${fx(X.h / 1000, 2)} m de espesor requiere ${X.fx.n} barras Ø ${fx(X.fx.db, 1)} mm cada ${fx(X.fx.s, 0)} mm en dirección x y ${X.fy.n} barras Ø ${fx(X.fy.db, 1)} mm cada ${fx(X.fy.s, 0)} mm en dirección y. La relación demanda / capacidad máxima es ${fx(X.ratio, 3)}: ${X.cumple ? 'cumple' : 'NO cumple'}.`);
-      fig('zap.' + z.id, `Refuerzo de la zapata ${z.nom}`, '');
+      fig('zap.' + z.id, ctx.urls['zap.' + z.id] ? `Refuerzo de la zapata ${z.nom}` : `Planta y corte de la zapata ${z.nom} con su refuerzo`, typeof svgZapataVista === 'function' ? svgZapataVista(z, ctx.D, X) : '');   // dibujo del Anexo D si no hay imagen (29-nov)
       ver('D'); } }
   if(ctx.con.length){ H(3, 'Diseño de conexiones');
     for(const { c, X } of ctx.con){ if(!X?.ok) continue;
