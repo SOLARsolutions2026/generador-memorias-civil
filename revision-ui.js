@@ -238,10 +238,10 @@ function correaHTML(R, c, ctx, ro){
 
 // ─── Tarjetas con imagen de referencia (como en la calculadora de madera de Amo) ───
 const SVG_REF = {
-  apoyo:sel => { const az = '#1f3a60', on = k => sel === k ? '#f59e0b' : az, tri = x => `<path d="M${x},40 l-6,9 h12 z" fill="none" stroke="#64748b" stroke-width="1.2"/>`;
-    const fila = (y, k, n, t) => { const x0 = 20, w = 200, xs = [...Array(n + 1)].map((_, i) => x0 + w * i / n);
-      return `<g transform="translate(0,${y})"><line x1="${x0}" y1="40" x2="${x0 + w}" y2="40" stroke="${on(k)}" stroke-width="${sel === k ? 4 : 2.5}"/>${xs.map(tri).join('')}<text x="${x0 + w + 8}" y="44" font-size="10" fill="${on(k)}" font-weight="${sel === k ? 700 : 400}">${t}</text></g>`; };
-    return `<svg viewBox="0 0 330 150" role="img" aria-label="Condición de apoyo">${fila(-20, 'simple', 1, 'Simple')}${fila(25, 'cont2', 2, '2 vanos')}${fila(70, 'cont3', 3, '3 o más')}<text x="20" y="145" font-size="9" fill="#64748b">L = distancia entre apoyos de cada vano</text></svg>`; },
+  apoyo:(sel, vol) => { const az = '#1f3a60', on = k => sel === k ? '#f59e0b' : az, tri = x => `<path d="M${x},40 l-6,9 h12 z" fill="none" stroke="#64748b" stroke-width="1.2"/>`;
+    const fila = (y, k, n, t) => { const v = vol && sel === k, x0 = v ? 50 : 20, w = v ? 170 : 200, xs = [...Array(n + 1)].map((_, i) => x0 + w * i / n);
+      return `<g transform="translate(0,${y})"><line x1="${v ? 12 : x0}" y1="40" x2="${x0 + w}" y2="40" stroke="${on(k)}" stroke-width="${sel === k ? 4 : 2.5}"/>${xs.map(tri).join('')}${v ? '<text x="14" y="34" font-size="9" fill="#b45309">a</text>' : ''}<text x="${x0 + w + 8}" y="44" font-size="10" fill="${on(k)}" font-weight="${sel === k ? 700 : 400}">${t}${v ? ' + voladizo' : ''}</text></g>`; };
+    return `<svg viewBox="0 0 330 150" role="img" aria-label="Condición de apoyo">${fila(-20, 'simple', 1, 'Simple')}${fila(25, 'cont2', 2, '2 vanos')}${fila(70, 'cont3', 3, '3 o más')}<text x="20" y="145" font-size="9" fill="#64748b">L = distancia entre apoyos de cada vano${vol ? ' · a = voladizo' : ''}</text></svg>`; },
   arriostre:on => `<svg viewBox="0 0 260 150" role="img" aria-label="Ángulo bajo la lámina">
     <path d="M10,40 q15,-14 30,0 t30,0 t30,0 t30,0 t30,0 t30,0 t30,0 t30,0" fill="none" stroke="#64748b" stroke-width="2"/>
     <path d="M90,46 h80 v6 h-74 v60 h-6 z" fill="#dbeafe" stroke="#1f3a60" stroke-width="1.5"/>
@@ -265,8 +265,9 @@ const SVG_REF = {
 function refCards(R, c, ro){
   const card = (img, tit, ref, ctrl, txt, extra = '') => `<div class="rv-ref"><div class="rv-ref-img">${img}</div><div class="rv-ref-b"><b>${tit}</b>${ref ? ` <span class="hint">— ${ref}</span>` : ''}${ctrl}<p>${txt}</p>${extra}</div></div>`;
   const sn = (k, l) => `<div class="f"><label>${l}</label><select data-rcb="${k}" ${ro}><option value="1" ${c[k] ? 'selected' : ''}>Sí</option><option value="0" ${!c[k] ? 'selected' : ''}>No</option></select></div>`;
-  const ap = `<div class="f"><label>Condición de apoyo</label><select data-rc="apoyo" ${ro}>${Object.entries(Correas.APOYOS).map(([k, v]) => `<option value="${k}" ${c.apoyo === k ? 'selected' : ''}>${v.n}</option>`).join('')}</select></div>`;
-  const cApoyo = card(SVG_REF.apoyo(c.apoyo), 'Condición de apoyo', '', ap, `Simple: la correa apoya solo en sus dos extremos (M = wL²/8). Continua: pasa sobre varios apoyos sin cortarse; el momento mayor queda sobre el primer apoyo interior (2 vanos wL²/8 y cortante 0.625wL; 3 o más wL²/10 y 0.6wL).`);
+  const ap = `<div class="f"><label>Condición de apoyo</label><select data-rc="apoyo" ${ro}>${Object.entries(Correas.APOYOS).map(([k, v]) => `<option value="${k}" ${c.apoyo === k ? 'selected' : ''}>${v.n}</option>`).join('')}</select></div>
+    <div class="f"><label>Voladizo en un extremo a (m)</label><input data-rc="vol" inputmode="decimal" value="${esc(c.vol ?? '')}" placeholder="Vacío = sin voladizo" ${ro}/><div class="hint">La correa sigue más allá del último apoyo</div></div>`;
+  const cApoyo = card(SVG_REF.apoyo(c.apoyo, Correas.num(c.vol, 0) > 0), 'Condición de apoyo', '', ap, `Simple: la correa apoya solo en sus dos extremos (M = wL²/8). Continua: pasa sobre varios apoyos sin cortarse; el momento mayor queda sobre el primer apoyo interior (2 vanos wL²/8 y cortante 0.625wL; 3 o más wL²/10 y 0.6wL). Con voladizo: la app resuelve la viga real (vanos + voladizo, carga en todos los tramos) y revisa además la flecha en la punta con ℓ = 2a.`);
   if(c.mat !== 'mad'){
     if(c.sec === 'HSS') return `<div class="rv-refs">${cApoyo}</div>`;
     return `<div class="rv-refs">${card(SVG_REF.arriostre(c.arriostre !== false), '¿La lámina arriostra el ala?', 'F.2.6.10', sn('arriostre', '¿Está fijada con tornillos al ala?'),
@@ -321,7 +322,7 @@ function pasoHTML(R, c, r){
     <p class="hint">Viento: ${w.ref}. qh = ${fR(w.qh, 3)} kN/m², área efectiva ${fR(w.Ae, 2)} m², zona ${w.zona}${w.tipo === 'libre' ? `, CN ${fR(w.CNp, 2)} / ${fR(w.CNs, 2)}` : `, ${w.fig}, GCp ${fR(w.GCpP, 2)} / ${fR(w.GCpN, 2)}, GCpi ±${w.GCpi}`}.</p>`;
   const combos = `<h4>Combinaciones ${r.tipo === 'mad' ? 'de servicio (B.2.3) con Cd' : 'de resistencia (B.2.4)'}</h4><table class="${cls}"><tr><th>Combinación</th><th>Ref.</th>${r.tipo === 'mad' ? '<th>Cd</th>' : ''}<th>w normal (kN/m)</th><th>w tangencial (kN/m)</th></tr>
     ${r.combos.map(x => `<tr><td>${esc(x.nom)}</td><td class="c">${x.ref}</td>${r.tipo === 'mad' ? `<td class="c">${x.Cd}</td>` : ''}<td class="c">${fR(x.n, 3)}</td><td class="c">${fR(x.t, 3)}</td></tr>`).join('')}</table>
-    <p class="hint">Momento máximo ${Correas.APOYOS[c.apoyo]?.txtM || 'wL²/8'}, cortante ${Correas.APOYOS[c.apoyo]?.txtV || 'wL/2'}, deflexión ${Correas.APOYOS[c.apoyo]?.txtD || '5wL⁴/384EI'}.</p>`;
+    ${(() => { const ap = Correas.apoyoDe(c); return `<p class="hint">${ap.vol ? `${esc(ap.n)}: ` : ''}Momento máximo ${ap.txtM}, cortante ${ap.txtV}, deflexión ${ap.txtD}.</p>`; })()}`;
   let props = '';
   if(r.tipo === 'met' && r.esL){ const P = r.r.P; props = `<h4>Propiedades del ángulo (${esc(r.ac.n)}, Fy ${r.ac.Fy} MPa)</h4><table class="${cls}"><tr><td>A</td><td class="c">${fR(P.A, 1)} mm²</td><td>Centroide desde el talón</td><td class="c">${fR(P.c, 2)} mm</td></tr>
       <tr><td>Ix = Iy (geométricos)</td><td class="c">${fR(P.Ix, 0)} mm⁴</td><td>Iw / Iz (principales)</td><td class="c">${fR(P.Iw, 0)} / ${fR(P.Iz, 0)} mm⁴</td></tr>
@@ -370,7 +371,7 @@ function activarRevision(R){
   $$('[data-rc]').forEach(el => {
     const set = () => { cor()[el.dataset.rc] = valor(el); guardarMemoria(); };
     if(el.tagName === 'SELECT' || el.type === 'checkbox') el.onchange = () => { set(); re(); }; else el.oninput = () => { set(); refresca(); if(el.dataset.rc === 'nom'){ /* nombre de la pestaña al salir */ } };
-    if(el.dataset.rc === 'nom') el.onchange = re;
+    if(el.dataset.rc === 'nom' || el.dataset.rc === 'vol') el.onchange = re;
   });
   $$('[data-rcb]').forEach(el => el.onchange = () => { cor()[el.dataset.rcb] = el.value === '1'; guardarMemoria(); re(); });
   $$('[data-rvnuevo]').forEach(b => b.onclick = async e => { e.preventDefault(); const l = b.dataset.rvnuevo, x = await modalItemBib(l);
@@ -381,7 +382,7 @@ function activarRevision(R){
   $$('[data-ctab]').forEach(b => b.onclick = () => { R.activa = b.dataset.ctab; guardarMemoria(); re(); });
   $$('[data-cadd]').forEach(b => b.onclick = () => {
     const n = R.correas.reduce((a, c) => Math.max(a, parseInt(String(c.nom).replace(/\D/g, '')) || 0), 0) + 1, prev = cor();
-    const c = Correas.nuevaCorrea(b.dataset.cadd, n); c.s = prev.s; c.L = prev.L; c.alfa = prev.alfa; c.apoyo = prev.apoyo;
+    const c = Correas.nuevaCorrea(b.dataset.cadd, n); c.s = prev.s; c.L = prev.L; c.alfa = prev.alfa; c.apoyo = prev.apoyo; c.vol = prev.vol;
     R.correas.push(c); R.activa = c.id; guardarMemoria(); re(); });
   if($('#rvDup')) $('#rvDup').onclick = () => { const p = cor(), n = R.correas.length + 1, c = { ...JSON.parse(JSON.stringify(p)), id:'c' + Math.random().toString(36).slice(2, 9), nom:`CR-${n}`, huella:'', res:null }; R.correas.push(c); R.activa = c.id; guardarMemoria(); re(); };
   if($('#rvDel')) $('#rvDel').onclick = () => { const c = cor(); if(!confirm(`¿Eliminar ${c.nom}?`)) return; R.correas = R.correas.filter(x => x !== c); R.activa = R.correas[0].id; guardarMemoria(); re(); };
@@ -459,10 +460,10 @@ async function revisionPrintHTML(){
     if(!r.ok){ h += `<p class="ax-nota">Faltan datos para verificar esta correa: ${esc(r.faltan.join(', '))}.</p></section>`; return; }
     h += `<div class="rv-pr-row"><table class="ax-kv"><tr><td>Material</td><td>${r.tipo === 'mad' ? `Madera grupo ${cr.grupo}` : esc(r.ac.n + ` — Fy ${r.ac.Fy} MPa`)}</td></tr>
       <tr><td>Separación s / luz L</td><td>${fR(r.q.s, 2)} m / ${fR(r.q.L, 2)} m</td></tr><tr><td>Inclinación θ</td><td>${fR(r.q.th, 1)}°</td></tr>
-      <tr><td>Apoyo</td><td>${esc(Correas.APOYOS[cr.apoyo]?.n || '')}</td></tr>
+      <tr><td>Apoyo</td><td>${esc(Correas.apoyoDe(cr).n || '')}</td></tr>
       ${r.tipo === 'met' && r.esL ? `<tr><td>Arriostramiento</td><td>${cr.arriostre !== false ? 'La lámina arriostra el ala (ejes geométricos)' : 'Sin arriostramiento (ejes principales, pandeo lateral-torsional)'}</td></tr>` : ''}
       ${r.tipo === 'mad' ? `<tr><td>Diafragma</td><td>${cr.diafragma !== false ? 'La cubierta toma la carga a lo largo de la pendiente' : 'La correa trabaja en los dos ejes'}</td></tr>` : ''}
-      <tr><td>Límites de deflexión</td><td>L/${r.lim.V} (viva o viento) · L/${r.lim.T} (total)</td></tr></table>
+      <tr><td>Límites de deflexión</td><td>L/${r.lim.V} (viva o viento) · L/${r.lim.T} (total)${Correas.apoyoDe(cr).vol ? ` · en la punta del voladizo ℓ/${r.lim.V} y ℓ/${r.lim.T} con ℓ = 2a` : ""}</td></tr></table>
       <figure class="ax-fig">${svgSecCorrea(cr, true)}</figure></div>
       ${pasoHTML(R, cr, r)}
       <h4>Resumen de verificaciones</h4>${tablaChk(r, true)}

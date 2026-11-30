@@ -28,6 +28,44 @@ const APOYOS = {
   cont2: { n:'Continua de 2 vanos', cM:1/8, cV:0.625, cD:1/185, txtM:'wL²/8 (apoyo central)', txtV:'0.625wL', txtD:'wL⁴/185EI' },
   cont3: { n:'Continua de 3 o más vanos', cM:0.1, cV:0.6, cD:0.0069, txtM:'wL²/10 (primer apoyo interior)', txtV:'0.6wL', txtD:'0.0069wL⁴/EI' },
 };
+// Voladizo al final de un tramo continuo (30-nov, pedido de Amo; carga repartida en todos los tramos, sin alternar la viva):
+// viga = voladizo a + n vanos iguales L (n = 1, 2 o 3 según el apoyo). Momentos en los apoyos por la ecuación de los tres momentos
+// (M0 = −wa²/2 en el apoyo del voladizo, el último = 0) y flecha por doble integración de M/EI con v = 0 en los apoyos.
+// Devuelve coeficientes con w = 1, L = 1, EI = 1: cM = máx|M|/wL², cV = máx|V|/wL, cD = flecha del vano/(wL⁴/EI), cDv = flecha de la punta/(wL⁴/EI).
+function vigaVol(n, ra){
+  const m = n - 1, Ms = [-ra * ra / 2, ...Array(n).fill(0)];   // Ms[0..n]
+  if(m > 0){   // Ms[i-1] + 4Ms[i] + Ms[i+1] = −1/2 (L = 1, w = 1)
+    const A = [...Array(m)].map(() => Array(m).fill(0)), b = Array(m).fill(-0.5);
+    for(let i = 0; i < m; i++){ A[i][i] = 4; if(i > 0) A[i][i - 1] = 1; if(i < m - 1) A[i][i + 1] = 1; }
+    b[0] -= Ms[0];
+    for(let i = 1; i < m; i++){ const f = A[i][i - 1] / A[i - 1][i - 1]; A[i][i] -= f * A[i - 1][i]; A[i][i - 1] = 0; b[i] -= f * b[i - 1]; }
+    const x = Array(m); for(let i = m - 1; i >= 0; i--) x[i] = (b[i] - (i < m - 1 ? A[i][i + 1] * x[i + 1] : 0)) / A[i][i];
+    for(let i = 0; i < m; i++) Ms[i + 1] = x[i];
+  }
+  // puntos a lo largo de la viga: x desde la punta del voladizo
+  const N = 400, xs = [], M = [], V = [];
+  const nv = Math.max(20, Math.round(N * ra / (ra + n)));
+  for(let k = 0; k <= nv; k++){ const s = ra * k / nv; xs.push(s); M.push(-s * s / 2); V.push(-s); }
+  for(let j = 0; j < n; j++) for(let k = 1; k <= N; k++){ const t = k / N, Ml = Ms[j], Mr = Ms[j + 1];
+    xs.push(ra + j + t); M.push(t * (1 - t) / 2 + Ml * (1 - t) + Mr * t); V.push(0.5 - t + (Mr - Ml)); }
+  // doble integración (trapecios) de v'' = −M (v hacia abajo positiva) y corrección lineal con v = 0 en los dos primeros apoyos
+  const th = [0], v = [0];
+  for(let k = 1; k < xs.length; k++){ const h = xs[k] - xs[k - 1]; th.push(th[k - 1] - (M[k] + M[k - 1]) / 2 * h); v.push(v[k - 1] + (th[k] + th[k - 1]) / 2 * h); }
+  const iA = nv, iB = nv + N, cA = v[iA], cB = v[iB], sl = (cB - cA) / (xs[iB] - xs[iA]);
+  const vv = v.map((y, k) => y - cA - sl * (xs[k] - xs[iA]));
+  let cD = 0; for(let k = iA; k < xs.length; k++) cD = Math.max(cD, Math.abs(vv[k]));
+  return { cM:Math.max(...M.map(Math.abs)), cV:Math.max(...V.map(Math.abs)), cD, cDv:Math.abs(vv[0]), sube:vv[0] < 0, Ms };
+}
+// Apoyo de la correa: coeficientes de la tabla o, con voladizo (cor.vol > 0), los de la viga real
+function apoyoDe(cor){
+  const base = APOYOS[cor.apoyo] || APOYOS.simple, a = num(cor.vol, 0), L = num(cor.L, 0);
+  if(!(a > 0 && L > 0)) return base;
+  const n = cor.apoyo === 'cont3' ? 3 : cor.apoyo === 'cont2' ? 2 : 1, ra = a / L, c = vigaVol(n, ra);
+  return { ...base, vol:true, a, nV:n, cM:c.cM, cV:c.cV, cD:Math.max(c.cD, 1e-12), cDv:c.cDv, sube:c.sube, txtSube:c.sube ? ' (la punta sube: el vano de atrás, al flectarse, la levanta)' : ' (la punta baja)',
+    n:`${n === 1 ? 'Un vano' : n === 2 ? '2 vanos continuos' : '3 o más vanos continuos'} + voladizo de ${fmt(a, 2)} m`,
+    txtM:`${fmt(c.cM, 4)}·wL² (viga continua con voladizo; en el apoyo del voladizo wa²/2 = ${fmt(ra * ra / 2, 4)}·wL²)`,
+    txtV:`${fmt(c.cV, 3)}·wL`, txtD:`${fmt(c.cD, 5)}·wL⁴/EI en el vano · ${fmt(c.cDv, 5)}·wL⁴/EI en la punta del voladizo` };
+}
 // Catálogos para las sugerencias (mm)
 const CAT_L = [[25.4,3.18],[31.75,3.18],[38.1,3.18],[38.1,4.76],[38.1,6.35],[50.8,3.18],[50.8,4.76],[50.8,6.35],[63.5,4.76],[63.5,6.35],[76.2,4.76],[76.2,6.35],[76.2,7.94],[101.6,6.35],[101.6,7.94],[101.6,9.53]];
 const CAT_HSS = [[50,25,1.5],[50,30,2],[60,40,1.5],[60,40,2],[80,40,2],[90,50,2],[100,50,2],[100,50,3],[120,60,2],[120,60,3],[150,50,2],[150,50,3],[150,100,3],[150,100,4],[200,100,4]];   // H × B × t (H perpendicular a la cubierta)
@@ -187,7 +225,7 @@ function MnAlaAngulo(b, t, Fy, S){
   return { My, Mp:1.5 * My, Mlb, Mn:Math.min(1.5 * My, Mlb), lam, lp, lr, clase };
 }
 function calcAngulo(cor, q, combos, srv, ac){
-  const b = num(cor.b), t = num(cor.t), Fy = ac.Fy, P = propsAngulo(b, t), Lmm = q.L * 1000, ap = APOYOS[cor.apoyo] || APOYOS.simple;
+  const b = num(cor.b), t = num(cor.t), Fy = ac.Fy, P = propsAngulo(b, t), Lmm = q.L * 1000, ap = apoyoDe(cor);
   // Direcciones de trabajo: con arriostramiento de la lámina, ejes geométricos (x a lo largo de la cubierta, y normal);
   // sin él, ejes principales del ángulo (a 45°), y se revisa el pandeo lateral-torsional del eje mayor (F.2.6.10.2)
   const restr = cor.arriostre !== false, k = Math.SQRT1_2;
@@ -257,7 +295,7 @@ function VnHSS(hw, t, Fy){   // F.2.7.5: Aw = 2·h·t, h = hw − 3t, kv = 5
   return { Aw:2 * h * t, Cv, phiVn:0.9 * 0.6 * Fy * 2 * h * t * Cv / 1000, l };
 }
 function calcHSS(cor, q, combos, srv, ac){
-  const P = propsHSS(num(cor.H), num(cor.B), num(cor.tH)), Fy = ac.Fy, ap = APOYOS[cor.apoyo] || APOYOS.simple, Lmm = q.L * 1000;
+  const P = propsHSS(num(cor.H), num(cor.B), num(cor.tH)), Fy = ac.Fy, ap = apoyoDe(cor), Lmm = q.L * 1000;
   const mx = MnHSS(P.B, P.H, P.t, P.Ix, P.Zx, Fy), my = MnHSS(P.H, P.B, P.t, P.Iy, P.Zy, Fy);   // x: carga normal; y: carga tangencial
   const phiMx = 0.9 * mx.Mn / 1e6, phiMy = 0.9 * my.Mn / 1e6;               // kN·m
   let peor = null;
@@ -310,8 +348,12 @@ function revisarMetal(R, cor, ctx){
   }
   const dV = r.defl.filter(x => x.lim === 'V'), dT = r.defl.filter(x => x.lim === 'T');
   const mV = dV.reduce((a, x) => x.delta > a.delta ? x : a), mT = dT.reduce((a, x) => x.delta > a.delta ? x : a);
-  chk.push({ g:'Deflexión', nom:'Deflexión por carga viva o viento', ref:'servicio', dem:mV.delta, cap:Lmm / lim.V, u:'mm', dc:mV.delta / (Lmm / lim.V), det:`${mV.nom}: Δ = ${(APOYOS[cor.apoyo] || APOYOS.simple).txtD} = ${fmt(mV.delta, 1)} mm ≤ L/${lim.V} = ${fmt(Lmm / lim.V, 1)} mm` });
+  chk.push({ g:'Deflexión', nom:'Deflexión por carga viva o viento', ref:'servicio', dem:mV.delta, cap:Lmm / lim.V, u:'mm', dc:mV.delta / (Lmm / lim.V), det:`${mV.nom}: Δ = ${apoyoDe(cor).txtD.split(' · ')[0]} = ${fmt(mV.delta, 1)} mm ≤ L/${lim.V} = ${fmt(Lmm / lim.V, 1)} mm` });
   chk.push({ g:'Deflexión', nom:'Deflexión total', ref:'servicio', dem:mT.delta, cap:Lmm / lim.T, u:'mm', dc:mT.delta / (Lmm / lim.T), det:`${mT.nom}: Δ = ${fmt(mT.delta, 1)} mm ≤ L/${lim.T} = ${fmt(Lmm / lim.T, 1)} mm` });
+  const apv = apoyoDe(cor);
+  if(apv.vol){ const kv = apv.cDv / apv.cD, lv = 2 * apv.a * 1000, dv1 = mV.delta * kv, dv2 = mT.delta * kv;
+    chk.push({ g:'Deflexión', nom:'Deflexión en la punta del voladizo — viva o viento', ref:'servicio', dem:dv1, cap:lv / lim.V, u:'mm', dc:dv1 / (lv / lim.V), det:`${mV.nom}: Δ = ${fmt(apv.cDv, 5)}·wL⁴/EI = ${fmt(dv1, 1)} mm ≤ ℓ/${lim.V} = ${fmt(lv / lim.V, 1)} mm (ℓ = 2a = ${fmt(lv / 1000, 2)} m)${apv.txtSube}` });
+    chk.push({ g:'Deflexión', nom:'Deflexión total en la punta del voladizo', ref:'servicio', dem:dv2, cap:lv / lim.T, u:'mm', dc:dv2 / (lv / lim.T), det:`${mT.nom}: Δ = ${fmt(dv2, 1)} mm ≤ ℓ/${lim.T} = ${fmt(lv / lim.T, 1)} mm (ℓ = 2a)` }); }
   const avisos = [];
   if(q.LrBajo) avisos.push(`Lr = ${q.LrA} kN/m² es menor que el mínimo de la Tabla B.4.2.1-2 (${q.LrMin} kN/m²).`);
   if(esL && r.P.b / r.P.t > 0.91 * Math.sqrt(E_AC / ac.Fy)) avisos.push('El ala del ángulo es esbelta (b/t > 0.91√(E/Fy)): pandeo local del ala.');
@@ -342,7 +384,7 @@ function revisarMadera(R, cor, ctx){
   if(!(num(cor.s) > 0)) faltan.push('separación entre correas'); if(!(num(cor.L) > 0)) faltan.push('luz de la correa');
   if(!(num(cor.b) > 0 && num(cor.d) > 0)) faltan.push('base y altura de la sección');
   if(faltan.length) return { ok:false, faltan };
-  const b = num(cor.b), d = num(cor.d), L = num(cor.L), Lmm = L * 1000, ap = APOYOS[cor.apoyo] || APOYOS.simple;
+  const b = num(cor.b), d = num(cor.d), L = num(cor.L), Lmm = L * 1000, ap = apoyoDe(cor);
   const k = coefMadera(cor), m = k.m;
   const pp = num(cor.dens, 0) * b * d * 1e-6 * G / 1000;                   // kN/m
   const q = cargasCorrea(R, cor, ctx, pp);
@@ -392,6 +434,10 @@ function revisarMadera(R, cor, ctx){
   chk.push({ g:'Deflexión', nom:'Deflexión — carga viva Lr', ref:'G.3.2', dem:dLr, cap:Lmm / lim.V, u:'mm', dc:dLr / (Lmm / lim.V), det:`E' = ${fmt(Ep, 0)} MPa (${usa005 ? 'E0.05, servicio severo' : 'E0.5'}), límite L/${lim.V} (Tabla G.3.2-1, ${lim.yeso ? 'cielo raso de yeso o pañete' : lim.cielo ? 'otros cielos rasos' : 'sin cielo raso'})` });
   chk.push({ g:'Deflexión', nom:'Deflexión — viento W', ref:'G.3.2', dem:dW, cap:Lmm / lim.W, u:'mm', dc:dW / (Lmm / lim.W), det:`Límite L/${lim.W}` });
   chk.push({ g:'Deflexión', nom:'Deflexión total (con deflexión diferida)', ref:'G.3.2', dem:dT.v, cap:Lmm / lim.T, u:'mm', dc:dT.v / (Lmm / lim.T), det:`${dT.nom}: ΔD = ${fmt(dD, 1)} mm × ${Kcr} (diferida) → ${fmt(dT.v, 1)} mm ≤ L/${lim.T} = ${fmt(Lmm / lim.T, 1)} mm` });
+  if(ap.vol){ const kv = ap.cDv / ap.cD, lv = 2 * ap.a * 1000;
+    chk.push({ g:'Deflexión', nom:'Punta del voladizo — carga viva Lr', ref:'G.3.2', dem:dLr * kv, cap:lv / lim.V, u:'mm', dc:dLr * kv / (lv / lim.V), det:`Δ = ${fmt(ap.cDv, 5)}·wL⁴/EI' = ${fmt(dLr * kv, 1)} mm ≤ ℓ/${lim.V} = ${fmt(lv / lim.V, 1)} mm (ℓ = 2a = ${fmt(lv / 1000, 2)} m)${ap.txtSube}` });
+    chk.push({ g:'Deflexión', nom:'Punta del voladizo — viento W', ref:'G.3.2', dem:dW * kv, cap:lv / lim.W, u:'mm', dc:dW * kv / (lv / lim.W), det:`Límite ℓ/${lim.W} (ℓ = 2a)` });
+    chk.push({ g:'Deflexión', nom:'Punta del voladizo — total con diferida', ref:'G.3.2', dem:dT.v * kv, cap:lv / lim.T, u:'mm', dc:dT.v * kv / (lv / lim.T), det:`${dT.nom}: ${fmt(dT.v * kv, 1)} mm ≤ ℓ/${lim.T} = ${fmt(lv / lim.T, 1)} mm` }); }
   chk.push({ g:'Estabilidad', nom:'Esbeltez lateral RB ≤ 50', ref:'G.3.3.4', dem:RB, cap:50, u:'', dc:RB / 50, det:`le = ${fmt(le, 0)} mm, RB = √(le·d/b²) = ${fmt(RB, 1)}` });
   if(k.fuera) chk.push({ g:'Material', nom:'Desviación del grano dentro de la Tabla G.2.2-9', ref:'G.2.2.3.7', dem:k.pend, cap:1 / 8, u:'', dc:k.pend * 8, det:`Pendiente BA/AC = ${fmt(k.pend, 3)} > 1/8: fuera de tabla, la pieza no es apta sin ensayo.` });
   const avisos = [];
@@ -432,7 +478,7 @@ function sugerir(R, cor, ctx){
   return out;
 }
 
-const api = { G, ACEROS, ACEROS_L, ACEROS_HSS, APOYOS, MADERAS, TXT_ARRIOSTRE, GCP, CAT_L, CAT_HSS, CAT_MAD, defaults, nuevaCorrea, cargasArea, LrMin, geomViento, migrarEjes, vientoCorrea,
+const api = { G, ACEROS, ACEROS_L, ACEROS_HSS, APOYOS, apoyoDe, vigaVol, MADERAS, TXT_ARRIOSTRE, GCP, CAT_L, CAT_HSS, CAT_MAD, defaults, nuevaCorrea, cargasArea, LrMin, geomViento, migrarEjes, vientoCorrea,
   cargasCorrea, combosLRFD, propsAngulo, propsHSS, MnHSS, coefMadera, revisar, revisarMetal, revisarMadera, sugerir, limites, num, fmt };
 if(typeof module !== 'undefined') module.exports = api; else root.Correas = api;
 })(typeof window !== 'undefined' ? window : globalThis);
