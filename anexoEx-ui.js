@@ -118,6 +118,13 @@ function entradaCx(c, D, T){
       else { if('soporte' in z || ['aleta', 'angular'].includes(c.tipo)){ z.soporte = esCol ? (ala ? 'ala' : 'alma') : 'viga'; lock.add('soporte'); }
         z.tSop = esCol && ala ? sa.tf : sa.tw; z.aceroSop = a.acero || z.aceroSop; lock.add('tSop'); lock.add('aceroSop'); }
     }
+    // Columna de tubo (pedido de Amo 4-dic): no tiene eje débil; la viga llega a la cara del tubo. Antes quedaba la columna I por defecto (HEB 300) y se revisaba una columna que no existe.
+    else if(a && sa?.tipo === 'HSS'){
+      const t = +a.t, acT = a.acero || 'A500 Gr C', TXT_TUBO = `La columna ${a.nom} es un tubo ${a.H}×${a.B}×${a.t} mm: la cara del tubo se revisa como una placa de t = ${a.t} mm (flexión local y metal base). Falta revisar la plastificación de la pared del tubo (NSR-10 F.2.11, uniones de tubos); con sismo, la unión soldada a la cara del tubo no es precalificada (use diafragmas).`;
+      if(['testa', 'ras'].includes(c.tipo)){ z.columna = ''; lock.add('columna'); avisos.push(`La columna ${a.nom} es un tubo: la chapa de testa no se puede pernar a la pared del tubo sin pernos especiales (de un solo lado) o una placa pasante; la columna no se revisa.`); }
+      else if(c.tipo === 'soldada'){ z.soporte = 'placa'; z.tSop = t; z.aceroSop = acT; ['soporte', 'tSop', 'aceroSop'].forEach(k => lock.add(k)); avisos.push(TXT_TUBO); }
+      else { if('soporte' in z || ['aleta', 'angular'].includes(c.tipo)){ z.soporte = 'ala'; lock.add('soporte'); } z.tSop = t; z.aceroSop = acT; lock.add('tSop'); lock.add('aceroSop'); avisos.push(TXT_TUBO); }
+    }
   }
   if(c.tipo === 'empCol'){
     if(de && sd?.tipo === 'I'){ z.colI = de.perfil; z.acero = de.acero || z.acero; lock.add('colI'); lock.add('acero'); } else if(de) avisos.push(`${de.nom} no es un perfil I: el empalme de columna se revisa con perfiles I.`);
@@ -137,7 +144,7 @@ function entradaCx(c, D, T){
     if(['testa', 'ras', 'soldada'].includes(c.tipo)){ const off = new Set((c.nudosOff || []).map(String)), Ls = extremosCx(c, D, T).filter(x => !cxQuitado(off, x)).map(x => T[x.F]?.L).filter(x => x > 0);
       if(Ls.length){ z.Lviga = +Math.min(...Ls).toFixed(3); lock.add('Lviga');
         // luz libre para el sismo (Mpr): la del modelo menos el peralte de la columna (pedido de Amo 25-nov, punto C)
-        const pc = a && sa?.tipo === 'I' ? Conex.perfil(a.perfil) : null, dcol = pc && c.cara !== 'alma' ? pc.d : pc ? pc.tw : 0;
+        const pc = a && sa?.tipo === 'I' ? Conex.perfil(a.perfil) : null, dcol = pc && c.cara !== 'alma' ? pc.d : pc ? pc.tw : (a && sa?.tipo === 'HSS' ? +a.H || 0 : 0);
         if(c.tipo === 'soldada'){ z.Lh = +Math.max(0.1, z.Lviga - dcol / 1000).toFixed(3); lock.add('Lh'); } } }
     if(c.tipo === 'base'){ const p = pedDe(D, c.eA), de = metDe(D, c.eDe), ns = new Set((p?.nudos || []).map(String));
       const Ls = de?.grupo ? Object.values(T).filter(f => f.g === de.grupo && (ns.has(String(f.i)) || ns.has(String(f.j)))).map(f => f.L) : [];
@@ -258,7 +265,9 @@ function uneHTML(c, D, T){
       ${c.empF ? `<div class="f"><label>Distancia desde el nudo inicial [m]</label><input data-cxu="empX" inputmode="decimal" value="${esc(c.empX ?? '')}" ${ro_}/><div class="hint">Se usa la estación del modelo más cercana.</div></div>` : ''}</div></div>`; }
   const de = metDe(D, c.eDe), a = metDe(D, c.eA), ext = T ? extremosCx(c, D, T) : null, off = new Set((c.nudosOff || []).map(String));
   const nudos = ext ? [...new Map(ext.map(x => [String(x.j), x])).values()] : [];
-  const lado = CX_VC.includes(c.tipo) ? sel('cara', 'La viga llega a la columna por', [['ala', 'el ala (eje fuerte)'], ['alma', 'el alma (eje débil)']]) : '';
+  const saU = a ? secDe(a) : null;   // columna de tubo o barra: no tiene alas ni eje débil (pedido de Amo 4-dic)
+  const lado = !CX_VC.includes(c.tipo) ? '' : saU && saU.tipo !== 'I' ? `<div class="f"><label>La viga llega a la columna por</label><div class="hint" style="margin-top:8px">${saU.tipo === 'HSS' ? 'la cara del tubo' : 'la barra'} (no tiene ala ni alma)</div></div>`
+    : sel('cara', 'La viga llega a la columna por', [['ala', 'el ala (eje fuerte)'], ['alma', 'el alma (eje débil)']]);
   return `<div class="cx-une"><div class="fg g3">${sel('eDe', CX_ARR.includes(c.tipo) ? (c.tipo === 'cruce' ? 'Diagonal interrumpida (Anexo D)' : 'Diagonal (Anexo D)') : 'Viga (Anexo D)', [['', '— escoja —'], ...mets])}${sel('eA', 'Llega a (Anexo D)', [['', '— escoja —'], ...mets.filter(([id]) => id !== c.eDe)])}${lado}</div>
     ${c.cargas === 'manual' ? '<p class="hint" style="margin:2px 0 0">Cargas escritas a mano: los nudos no se usan.</p>'
       : !S.m.anexos?.C?.modelo ? '<p class="hint" style="margin:2px 0 0">Sin modelo en el Anexo C: escriba las cargas a mano.</p>'
