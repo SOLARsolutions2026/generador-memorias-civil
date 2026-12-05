@@ -155,9 +155,11 @@ function seccionesArr(c){
   const SELP2 = (k, l) => campo(c, k, l, { sel:(G.PERFILES_LAM || []).map(x => x[0]) }), g3 = (...x) => `<div class="fg g3">${x.join('')}</div>`;
   if(c.tipo === 'esquina'){
     const i = base.findIndex(([k]) => k === 'cart');
-    base.splice(i + 1, 0, ['ufm', 'Viga, columna y soldaduras de la cartela', () => `${c.viga} · ${c.columna} por el ${c.cara === 'alma' ? 'alma (eje débil)' : 'ala'} · diagonal a ${c.ang}° · cartela ${c.Lh} × ${c.Lv} mm · filetes ${c.wB}/${c.wC} mm${c.duct === false ? '' : ' · ×1.25'}`,
-      g3(SELP2('viga', 'Viga'), campo(c, 'aceroViga', 'Acero de la viga', { sel:SEL_ACERO }), campo(c, 'ang', 'Ángulo de la diagonal con la horizontal [°]'),
-        SELP2('columna', 'Columna'), campo(c, 'aceroCol', 'Acero de la columna', { sel:SEL_ACERO }), campo(c, 'cara', 'La cartela se suelda a la columna por', { sel:[['ala', 'el ala (eje fuerte)'], ['alma', 'el alma (eje débil)']] }),
+    base.splice(i + 1, 0, ['ufm', 'Viga, columna y soldaduras de la cartela', () => `${c.vigaTipo === 'tubo' ? `tubo ${c.Hv}×${c.Bv}×${c.tv}` : c.viga} · ${c.colTipo === 'tubo' ? `columna tubo ${c.Hc}×${c.Bc}×${c.tcC}` : `${c.columna} por el ${c.cara === 'alma' ? 'alma (eje débil)' : 'ala'}`} · diagonal a ${c.ang}° · cartela ${c.Lh} × ${c.Lv} mm · filetes ${c.wB}/${c.wC} mm${c.duct === false ? '' : ' · ×1.25'}`,
+      g3(campo(c, 'vigaTipo', 'Viga', { sel:[['I', 'Perfil I'], ['tubo', 'Tubo rectangular']] }), ...(c.vigaTipo === 'tubo' ? [campo(c, 'Hv', 'Alto del tubo H [mm]'), campo(c, 'Bv', 'Ancho B [mm]', { h:'Cara donde se suelda la cartela' }), campo(c, 'tv', 'Espesor t [mm]')] : [SELP2('viga', 'Perfil de la viga')]),
+        campo(c, 'aceroViga', 'Acero de la viga', { sel:SEL_ACERO }), campo(c, 'ang', 'Ángulo de la diagonal con la horizontal [°]'),
+        campo(c, 'colTipo', 'Columna', { sel:[['I', 'Perfil I'], ['tubo', 'Tubo cuadrado o rectangular']] }), ...(c.colTipo === 'tubo' ? [campo(c, 'Hc', 'Lado en el plano del pórtico H [mm]'), campo(c, 'Bc', 'Cara donde se suelda B [mm]'), campo(c, 'tcC', 'Espesor t [mm]')]
+          : [SELP2('columna', 'Perfil de la columna'), campo(c, 'cara', 'La cartela se suelda a la columna por', { sel:[['ala', 'el ala (eje fuerte)'], ['alma', 'el alma (eje débil)']] })]), campo(c, 'aceroCol', 'Acero de la columna', { sel:SEL_ACERO }),
         campo(c, 'Lh', 'Largo de la cartela sobre la viga Lh [mm]', { h:'Soldadura a la viga, desde la cara de la columna' }), campo(c, 'Lv', 'Alto de la cartela contra la columna Lv [mm]', { h:'Soldadura a la columna, desde el ala de la viga' }), campo(c, 'electrodo', 'Electrodo', { sel:Object.keys(Conex.ELECTRODOS) }),
         campo(c, 'wB', 'Filete cartela–viga [mm]', { h:'Por ambas caras' }), campo(c, 'wC', 'Filete cartela–columna [mm]', { h:'Por ambas caras' }), '<div></div>',
         campo(c, 'Rv', 'Reacción de la viga R [kN]', { h:'Cortante de gravedad en el extremo; se suma para la unión viga–columna' }), campo(c, 'Ab', 'Fuerza de transferencia Ab [kN]', { h:'La que el piso le pasa a la viga; vacío = 0' }))
@@ -892,7 +894,7 @@ function dibCartela(c, r){
 // Cartela de esquina (24-nov): elevación con la columna a la izquierda, la viga abajo y la cartela en la esquina
 function dibEsquina(c, r){
   const g = r.geo || {}, vg = g.vg || { d:300, nom:c.viga }, cl = g.cl || { d:300, bf:300, nom:c.columna }, u = g.ufm || {};
-  const alma = c.cara === 'alma', wc = alma ? cl.bf : cl.d, Lh = +c.Lh, Lv = +c.Lv, ang = (+c.ang || 45) * Math.PI / 180;
+  const alma = c.cara === 'alma' && !cl.tub, wc = alma ? cl.bf : cl.d, Lh = +c.Lh, Lv = +c.Lv, ang = (+c.ang || 45) * Math.PI / 180;
   const W = wc + Lh + 260, H = vg.d + Lv + 220, k = 380 / Math.max(W, H);
   const X = v => 80 + (v + (alma ? cl.bf / 2 + (+cl.tw || 9) / 2 : wc)) * k, Y = v => 20 + (Lv + 200 - v) * k;      // x = 0 cara de la columna donde se suelda (ala o alma), y = 0 cara superior de la viga
   // Por el alma (27-nov, observación de Amo): x = 0 es la cara del ALMA, que está en el centro de bf; las alas sobresalen (bf − tw)/2

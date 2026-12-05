@@ -1237,12 +1237,19 @@ const esTubo = c => c.diag === 'tubo' || c.diag === 'redondo';
 // Mb = Vb·(α − ᾱ) en la interfaz con la viga (caso especial 3).
 function defaultsEsquina(){
   return { ...defaultsCartela(), tipo:'esquina', viga:'IPE 300', columna:'HEA 300', aceroViga:'A36', aceroCol:'A36', cara:'ala',
-    ang:45, Lh:400, Lv:350, wB:6, wC:6, Rv:0, Ab:0, K:0.5, Lcr:150 };
+    ang:45, Lh:400, Lv:350, wB:6, wC:6, Rv:0, Ab:0, K:0.5, Lcr:150,
+    colTipo:'I', Hc:200, Bc:200, tcC:6.35, vigaTipo:'I', Hv:200, Bv:100, tv:4 };   // columna y viga de tubo (pedido de Amo 5-dic)
 }
 function ufmEsquina(c, o){
   const { ch, av, pasos, req, add, Pa, P, tg, ag, FEXX } = o;
-  const vg = perfil(c.viga), cl = perfil(c.columna); if(!vg) return { error:'Escoja el perfil de la viga.' }; if(!cl) return { error:'Escoja el perfil de la columna.' };
-  const av_ = ACEROS[c.aceroViga] || ACEROS.A36, ac = ACEROS[c.aceroCol] || ACEROS.A36, alma = c.cara === 'alma';
+  // Columna y viga de tubo (5-dic): d = lado en el plano del pórtico, bf = cara donde se suelda la cartela, tf = tw = espesor de diseño (A500: 0.93t)
+  const tubo = (H, B, t, ac) => H > 0 && B > 0 && t > 0 ? { d:H, bf:B, tf:/A500/.test(ac || '') ? 0.93 * t : t, tw:/A500/.test(ac || '') ? 0.93 * t : t, r:0, t0:t, nom:`Tubo ${H}×${B}×${t}`, tub:true } : null;
+  const vg = c.vigaTipo === 'tubo' ? tubo(+c.Hv, +c.Bv, +c.tv, c.aceroViga) : perfil(c.viga), cl = c.colTipo === 'tubo' ? tubo(+c.Hc, +c.Bc, +c.tcC, c.aceroCol) : perfil(c.columna);
+  if(!vg) return { error:c.vigaTipo === 'tubo' ? 'Escriba las medidas del tubo de la viga.' : 'Escoja el perfil de la viga.' }; if(!cl) return { error:c.colTipo === 'tubo' ? 'Escriba las medidas del tubo de la columna.' : 'Escoja el perfil de la columna.' };
+  if(!vg.nom) vg.nom = c.viga; if(!cl.nom) cl.nom = c.columna;
+  const av_ = ACEROS[c.aceroViga] || ACEROS.A36, ac = ACEROS[c.aceroCol] || ACEROS.A36, alma = c.cara === 'alma' && !cl.tub;
+  // Pared de un tubo con una platina longitudinal (la cartela) que la empuja o la jala: NSR-10 F.2.11 (AISC 360-10 Tabla K1.2, K1-12), φ = 1.00, Qf = 1
+  const paredTubo = (m, N, Fy) => { const tp = tg / m.bf; return Fy * m.tf * m.tf / (1 - tp) * (2 * N / m.bf + 4 * Math.sqrt(1 - tp)) / 1000; };
   const ang = Math.min(Math.max(+c.ang || 45, 5), 85), th = (90 - ang) * Math.PI / 180, tn = Math.tan(th);   // θ desde la vertical
   const Lh = +c.Lh, Lv = +c.Lv, eb = vg.d / 2, ec = alma ? cl.tw / 2 : cl.d / 2, ab = Lh / 2, bb = Lv / 2;
   const beta = bb, alpha = eb * tn - ec + beta * tn, r = Math.hypot(alpha + ec, beta + eb);
@@ -1267,10 +1274,19 @@ function ufmEsquina(c, o){
   interfaz('columna', Lv, +c.wC, Vc, Hc, 0, alma ? cl.tw : cl.tf, ac.Fy, 'columna');
   // Viga: alma bajo la fuerza normal Vb (la cartela está junto al extremo de la viga → 2.5k + N)
   const kv = vg.tf + vg.r, kc = cl.tf + cl.r;
+  if(vg.tub){ const Rn = paredTubo(vg, Lh, av_.Fy), dem = Vb + 6 * Math.abs(Mb) * 1000 / Lh;
+    add('viga', 'Pared superior del tubo de la viga bajo Vb (plastificación)', 'F.2.11 (K1-12, platina longitudinal), φ = 1.00', dem, Rn, 'kN', `Rn = Fy·t²/(1 − tp/B)·[2N/B + 4√(1 − tp/B)], N = Lh = ${Lh} mm, B = ${vg.bf} mm, t = ${r2(vg.tf)} mm${Math.abs(Mb) > 0.005 ? ' · demanda Vb + 6Mb/Lh (aproximado)' : ''}`);
+    if(vg.bf / vg.tf > 35) av.push(`La pared del tubo de la viga es esbelta (B/t = ${r1(vg.bf / vg.tf)} > 35).`); }
+  else {
   add('viga', 'Alma de la viga: fluencia local bajo Vb', 'F.2.10.10.2 (J10-3)', Vb, 1.0 * av_.Fy * vg.tw * (2.5 * kv + Lh) / 1000, 'kN', `N = ${Lh} mm junto al extremo`);
   { const N = Lh, dd = vg.d, k1 = N / dd <= 0.2 ? 1 + 3 * (N / dd) * Math.pow(vg.tw / vg.tf, 1.5) : 1 + (4 * N / dd - 0.2) * Math.pow(vg.tw / vg.tf, 1.5);
     add('viga', 'Alma de la viga: aplastamiento bajo Vb (diagonal en compresión)', 'F.2.10.10.3 (J10-5)', Vb, 0.75 * 0.40 * vg.tw * vg.tw * k1 * Math.sqrt(200000 * av_.Fy * vg.tf / vg.tw) / 1000, 'kN', ''); }
-  if(!alma){
+  }
+  if(cl.tub){ const Rn = paredTubo(cl, Lv, ac.Fy);
+    add('columna', 'Pared del tubo de la columna bajo Hc (plastificación)', 'F.2.11 (K1-12, platina longitudinal), φ = 1.00', Hc, Rn, 'kN', `Rn = Fy·t²/(1 − tp/B)·[2N/B + 4√(1 − tp/B)], N = Lv = ${Lv} mm, B = ${cl.bf} mm, t = ${r2(cl.tf)} mm`);
+    if(cl.bf / cl.tf > 35) av.push(`La pared del tubo de la columna es esbelta (B/t = ${r1(cl.bf / cl.tf)} > 35).`);
+    av.push('Paredes de tubo: se tomó Qf = 1 (sin reducir por la carga axial de la columna). Si la columna está muy cargada, la pared resiste menos.'); }
+  else if(!alma){
     add('columna', 'Alma de la columna: fluencia local bajo Hc', 'F.2.10.10.2 (J10-2)', Hc, 1.0 * ac.Fy * cl.tw * (5 * kc + Lv) / 1000, 'kN', `N = ${Lv} mm`);
     add('columna', 'Ala de la columna: flexión local bajo Hc (diagonal en tensión)', 'F.2.10.10.1 (J10-1)', Hc, 0.9 * 6.25 * ac.Fy * cl.tf * cl.tf / 1000, 'kN', '');
   } else {

@@ -133,7 +133,19 @@ function entradaCx(c, D, T){
     if(a && sa?.tipo === 'I'){ z.colS = a.perfil; lock.add('colS'); } else if(!c.eA){ z.colS = ''; lock.add('colS'); }
   }
   else if(CX_EMP.includes(c.tipo) && de && !ponI('viga', 'aceroViga', de, sd)) avisos.push(`${de.nom} no es un perfil I.`);
-  if(c.tipo === 'esquina' && a && sa?.tipo === 'I'){ const esCol = /Columna/i.test(a.grupo || '') || /col/i.test(a.desc || ''); if(esCol){ z.columna = a.perfil; z.aceroCol = a.acero || z.aceroCol; lock.add('columna'); lock.add('aceroCol'); } else { z.viga = a.perfil; z.aceroViga = a.acero || z.aceroViga; lock.add('viga'); lock.add('aceroViga'); } }
+  // Cartela de esquina (5-dic, pedido de Amo): «Llega a» = columna (o viga) y «Viga» = la viga del mismo nudo; perfil I o tubo, con candado
+  if(c.tipo === 'esquina'){
+    const pon = (el, rol) => { const s = el ? secDe(el) : null; if(!s) return;
+      if(rol === 'col'){ if(s.tipo === 'I'){ z.colTipo = 'I'; z.columna = el.perfil; ['colTipo', 'columna'].forEach(k => lock.add(k)); }
+        else if(s.tipo === 'HSS'){ z.colTipo = 'tubo'; z.Hc = +el.H; z.Bc = +el.B; z.tcC = +el.t; ['colTipo', 'Hc', 'Bc', 'tcC'].forEach(k => lock.add(k)); } else return;
+        z.aceroCol = el.acero || z.aceroCol; lock.add('aceroCol'); }
+      else { if(s.tipo === 'I'){ z.vigaTipo = 'I'; z.viga = el.perfil; ['vigaTipo', 'viga'].forEach(k => lock.add(k)); }
+        else if(s.tipo === 'HSS'){ z.vigaTipo = 'tubo'; z.Hv = +el.H; z.Bv = +el.B; z.tv = +el.t; ['vigaTipo', 'Hv', 'Bv', 'tv'].forEach(k => lock.add(k)); } else return;
+        z.aceroViga = el.acero || z.aceroViga; lock.add('aceroViga'); } };
+    const esColA = a && (/Columna/i.test(a.grupo || '') || /col/i.test(a.desc || ''));
+    pon(a, esColA ? 'col' : 'viga'); pon(metDe(D, c.eV), 'viga');
+    if(!c.eV && esColA) avisos.push('Escoja también la viga que llega al mismo nudo (casilla «Viga»); mientras tanto se usa la viga escrita en la conexión.');
+  }
   if(CX_ARR.includes(c.tipo) && de && sd?.tipo === 'HSS'){ z.diag = 'tubo'; z.Bt = +de.B; z.tt = +de.t; z.aceroT = de.acero && /A500/.test(de.acero) ? de.acero : z.aceroT; ['diag', 'Bt', 'tt'].forEach(k => lock.add(k)); if(+de.B !== +de.H) avisos.push('La diagonal de tubo se revisa como tubo cuadrado de lado B.'); }
   if(c.tipo === 'base'){
     if(de && sd?.tipo === 'I'){ z.colTipo = 'I'; z.columna = de.perfil; lock.add('colTipo'); lock.add('columna'); }
@@ -247,7 +259,7 @@ function nuevaCx(t, E, D){
   const I = D.met.filter(e => e.tipo === 'I' || e.tipo === 'HSS'), esCol = e => /Columna/i.test(e.grupo || '') || /col/i.test(e.desc || ''), esViga = e => /Viga/i.test(e.grupo || '') || /viga/i.test(e.desc || '');
   const col = I.find(esCol), viga = I.find(e => esViga(e) && e !== col), diag = I.find(e => /Diagonal/i.test(e.grupo || ''));
   if(t === 'base'){ c.eDe = col?.id || ''; c.eA = D.ped[0]?.id || ''; }
-  else if(CX_ARR.includes(t)){ c.eDe = diag?.id || ''; c.eA = t === 'cruce' ? (I.find(e => /Diagonal/i.test(e.grupo || '') && e !== diag)?.id || '') : col?.id || viga?.id || ''; }
+  else if(CX_ARR.includes(t)){ c.eDe = diag?.id || ''; c.eA = t === 'cruce' ? (I.find(e => /Diagonal/i.test(e.grupo || '') && e !== diag)?.id || '') : col?.id || viga?.id || ''; if(t === 'esquina' && col) c.eV = viga?.id || ''; }
   else if(t === 'empCol') c.eDe = col?.id || '';
   else if(CX_EMP.includes(t)) c.eDe = viga?.id || '';
   else if(t !== 'grupo'){ c.eDe = viga?.id || ''; c.eA = col?.id || ''; }
@@ -270,7 +282,7 @@ function uneHTML(c, D, T){
   const saU = a ? secDe(a) : null;   // columna de tubo o barra: no tiene alas ni eje débil (pedido de Amo 4-dic)
   const lado = !CX_VC.includes(c.tipo) ? '' : saU && saU.tipo !== 'I' ? `<div class="f"><label>La viga llega a la columna por</label><div class="hint" style="margin-top:8px">${saU.tipo === 'HSS' ? 'la cara del tubo' : 'la barra'} (no tiene ala ni alma)</div></div>`
     : sel('cara', 'La viga llega a la columna por', [['ala', 'el ala (eje fuerte)'], ['alma', 'el alma (eje débil)']]);
-  return `<div class="cx-une"><div class="fg g3">${sel('eDe', CX_ARR.includes(c.tipo) ? (c.tipo === 'cruce' ? 'Diagonal interrumpida (Anexo D)' : 'Diagonal (Anexo D)') : 'Viga (Anexo D)', [['', '— escoja —'], ...mets])}${sel('eA', 'Llega a (Anexo D)', [['', '— escoja —'], ...mets.filter(([id]) => id !== c.eDe)])}${lado}</div>
+  return `<div class="cx-une"><div class="fg g3">${sel('eDe', CX_ARR.includes(c.tipo) ? (c.tipo === 'cruce' ? 'Diagonal interrumpida (Anexo D)' : 'Diagonal (Anexo D)') : 'Viga (Anexo D)', [['', '— escoja —'], ...mets])}${sel('eA', c.tipo === 'esquina' ? 'Columna (Anexo D)' : 'Llega a (Anexo D)', [['', '— escoja —'], ...mets.filter(([id]) => id !== c.eDe)])}${c.tipo === 'esquina' ? sel('eV', 'Viga del mismo nudo (Anexo D)', [['', '— escoja —'], ...mets.filter(([id]) => id !== c.eDe && id !== c.eA)]) : ''}${lado}</div>
     ${c.cargas === 'manual' ? '<p class="hint" style="margin:2px 0 0">Cargas escritas a mano: los nudos no se usan.</p>'
       : !S.m.anexos?.C?.modelo ? '<p class="hint" style="margin:2px 0 0">Sin modelo en el Anexo C: escriba las cargas a mano.</p>'
       : ext === null ? '<p class="hint" style="margin:2px 0 0">Buscando los nudos en el modelo…</p>'
@@ -334,7 +346,7 @@ function pintarCx(c, D){
   $('#cxUne').innerHTML = uneHTML(c, D, ctx ? ctx.T || {} : null);
   enlazaUne(c, D, $('#cxUne'), (soloTexto) => { guardarMemoria(); if(soloTexto) debCx(c, D); else pintarCx(c, D); });
   const { z, lock } = entradaCx(c, D, ctx?.T);
-  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Hc', 'Columna Hc'], ['Bc', 'Columna Bc'], ['tc', 'Columna t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
+  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Hc', 'Columna Hc'], ['Bc', 'Columna Bc'], ['tc', 'Columna t'], ['tcC', 'Columna t'], ['Hv', 'Viga H'], ['Bv', 'Viga B'], ['tv', 'Viga t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
   $('#cxCarg').innerHTML = cargasCxHTML(c, X);
   // secciones de datos (las de la app de conexiones) con los valores del Anexo D
   const ab = ConUI.abiertas();
@@ -350,7 +362,7 @@ function pintarCx(c, D){
   activarCx(c, D); pintarListo();
 }
 let _debCx = null; const debCx = (c, D) => { _debCx = _debCx || debounce((c2, D2) => pintarCx(c2, D2), 350); _debCx(c, D); };
-const CX_RENDER = ['cizalla', 'd', 'rig', 'config', 'dosLados', 'rigCol', 'sismo', 'placaTipo', 'cortTodos', 'union', 'soporte', 'miembro', 'columna', 'uDebil', 'interior', 'desliz', 'resComp', 'ncw', 'diag', 'colTipo', 'cortante', 'refT', 'refV', 'mortero', 'unSop', 'destaje', 'viga', 'soldAla', 'ambos', 'filas', 'nL', 'cart', 'rigPunta', 'dp', 'unDp', 'rRef', 'unTubo', 'uAla', 'unD', 'capViga'];
+const CX_RENDER = ['cizalla', 'd', 'rig', 'config', 'dosLados', 'rigCol', 'sismo', 'placaTipo', 'cortTodos', 'union', 'soporte', 'miembro', 'columna', 'uDebil', 'interior', 'desliz', 'resComp', 'ncw', 'diag', 'colTipo', 'cortante', 'refT', 'refV', 'mortero', 'unSop', 'destaje', 'viga', 'soldAla', 'ambos', 'filas', 'nL', 'cart', 'rigPunta', 'dp', 'unDp', 'rRef', 'unTubo', 'uAla', 'unD', 'capViga', 'colTipo', 'vigaTipo'];
 function activarCx(c, D){
   const guardaAb = () => { try{ localStorage.conSecc = JSON.stringify($$('#form .sec.on').map(x => x.dataset.sec)); }catch(e){} };
   $$('#form .sec-hd').forEach(b => b.onclick = () => { const s = b.parentElement; s.classList.toggle('on'); b.setAttribute('aria-expanded', s.classList.contains('on')); guardaAb(); });
