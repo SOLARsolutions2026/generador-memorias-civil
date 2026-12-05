@@ -122,7 +122,9 @@ function entradaCx(c, D, T){
     else if(a && sa?.tipo === 'HSS'){
       const t = +a.t, acT = a.acero || 'A500 Gr C', TXT_TUBO = `La columna ${a.nom} es un tubo ${a.H}×${a.B}×${a.t} mm: la cara del tubo se revisa como una placa de t = ${a.t} mm (flexión local y metal base). Falta revisar la plastificación de la pared del tubo (NSR-10 F.2.11, uniones de tubos); con sismo, la unión soldada a la cara del tubo no es precalificada (use diafragmas).`;
       if(['testa', 'ras'].includes(c.tipo)){ z.columna = ''; lock.add('columna'); avisos.push(`La columna ${a.nom} es un tubo: la chapa de testa no se puede pernar a la pared del tubo sin pernos especiales (de un solo lado) o una placa pasante; la columna no se revisa.`); }
-      else if(c.tipo === 'soldada'){ z.soporte = 'placa'; z.tSop = t; z.aceroSop = acT; ['soporte', 'tSop', 'aceroSop'].forEach(k => lock.add(k)); avisos.push(TXT_TUBO); }
+      else if(c.tipo === 'soldada'){ z.soporte = 'tubo'; z.Hc = +a.H; z.Bc = +a.B; z.tc = t; z.aceroColT = acT; ['soporte', 'Hc', 'Bc', 'tc', 'aceroColT'].forEach(k => lock.add(k));
+        Object.entries(Conex.TUBO_DEF).forEach(([k, v]) => { if(z[k] == null) z[k] = v; });
+        if(+a.H !== +a.B) avisos.push(`La columna ${a.nom} es rectangular: se supuso que su lado H = ${a.H} mm va paralelo a la viga (cara de ${a.B} mm).`); }
       else { if('soporte' in z || ['aleta', 'angular'].includes(c.tipo)){ z.soporte = 'ala'; lock.add('soporte'); } z.tSop = t; z.aceroSop = acT; lock.add('tSop'); lock.add('aceroSop'); avisos.push(TXT_TUBO); }
     }
   }
@@ -332,7 +334,7 @@ function pintarCx(c, D){
   $('#cxUne').innerHTML = uneHTML(c, D, ctx ? ctx.T || {} : null);
   enlazaUne(c, D, $('#cxUne'), (soloTexto) => { guardarMemoria(); if(soloTexto) debCx(c, D); else pintarCx(c, D); });
   const { z, lock } = entradaCx(c, D, ctx?.T);
-  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
+  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Hc', 'Columna Hc'], ['Bc', 'Columna Bc'], ['tc', 'Columna t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
   $('#cxCarg').innerHTML = cargasCxHTML(c, X);
   // secciones de datos (las de la app de conexiones) con los valores del Anexo D
   const ab = ConUI.abiertas();
@@ -348,7 +350,7 @@ function pintarCx(c, D){
   activarCx(c, D); pintarListo();
 }
 let _debCx = null; const debCx = (c, D) => { _debCx = _debCx || debounce((c2, D2) => pintarCx(c2, D2), 350); _debCx(c, D); };
-const CX_RENDER = ['cizalla', 'd', 'rig', 'config', 'dosLados', 'rigCol', 'sismo', 'placaTipo', 'cortTodos', 'union', 'soporte', 'miembro', 'columna', 'uDebil', 'interior', 'desliz', 'resComp', 'ncw', 'diag', 'colTipo', 'cortante', 'refT', 'refV', 'mortero', 'unSop', 'destaje', 'viga', 'soldAla', 'ambos', 'filas', 'nL', 'cart', 'rigPunta', 'dp', 'unDp', 'rRef'];
+const CX_RENDER = ['cizalla', 'd', 'rig', 'config', 'dosLados', 'rigCol', 'sismo', 'placaTipo', 'cortTodos', 'union', 'soporte', 'miembro', 'columna', 'uDebil', 'interior', 'desliz', 'resComp', 'ncw', 'diag', 'colTipo', 'cortante', 'refT', 'refV', 'mortero', 'unSop', 'destaje', 'viga', 'soldAla', 'ambos', 'filas', 'nL', 'cart', 'rigPunta', 'dp', 'unDp', 'rRef', 'unTubo', 'uAla', 'unD', 'capViga'];
 function activarCx(c, D){
   const guardaAb = () => { try{ localStorage.conSecc = JSON.stringify($$('#form .sec.on').map(x => x.dataset.sec)); }catch(e){} };
   $$('#form .sec-hd').forEach(b => b.onclick = () => { const s = b.parentElement; s.classList.toggle('on'); b.setAttribute('aria-expanded', s.classList.contains('on')); guardaAb(); });

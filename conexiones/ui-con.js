@@ -340,6 +340,19 @@ function figCorteDebil(op, dos, tub){
     ? 'En el corte: las alas de la viga se cortan y se sueldan a tope (penetración completa) con el borde de la placa, en el mismo plano; la placa sale 50–75 mm fuera de las alas de la columna. El alma de la viga se suelda con filete al alma de la columna.'
     : 'En el corte: la viga entra completa entre las alas de la columna; una placa va encima del ala superior y otra debajo de la inferior, soldadas con filete por sus bordes sobre el ala (largo Lt) y al alma y a las alas de la columna. El alma de la viga se suelda con filete al alma de la columna.'}</figcaption></figure>`;
 }
+// Diafragma exterior (anillo) en planta, a la altura del ala superior (pedido de Amo 5-dic)
+function figAnillo(tras, tub){
+  const pl = '#c4b5fd', pls = '#6d28d9', col = '#cbd5e1', ln = '#475569', nar = '#ea580c', bm = '#dbeafe';
+  const ring = `<path d="M30 30 h70 l35 25 v30 l-35 25 h-70 z" fill="${pl}" stroke="${pls}"/>`;
+  const colP = `<rect x="45" y="45" width="50" height="50" fill="${col}" stroke="${ln}"/><rect x="50" y="50" width="40" height="40" fill="#fff" stroke="#94a3b8"/><rect x="45" y="45" width="50" height="50" fill="none" stroke="${nar}" stroke-width="2.5"/>`;
+  const beam = tras ? `<rect x="95" y="58" width="125" height="24" fill="${bm}" stroke="#1f3a60"/><rect x="95" y="62" width="85" height="16" fill="${pl}" stroke="${pls}"/><line x1="95" y1="62" x2="180" y2="62" stroke="${nar}" stroke-width="2"/><line x1="95" y1="78" x2="180" y2="78" stroke="${nar}" stroke-width="2"/><line x1="180" y1="62" x2="180" y2="78" stroke="${nar}" stroke-width="2"/>`
+    : `<rect x="135" y="58" width="85" height="24" fill="${bm}" stroke="#1f3a60"/><line x1="135" y1="58" x2="135" y2="82" stroke="${nar}" stroke-width="3"/>`;
+  return `<figure class="fig-ayuda"><svg viewBox="0 0 230 165" role="img" aria-label="Diafragma exterior en planta">${ring}${colP}${beam}
+    <line x1="30" y1="22" x2="45" y2="22" stroke="#b91c1c"/><text x="37" y="18" font-size="9" fill="#b91c1c" text-anchor="middle">hD</text>
+    ${tras ? '<line x1="95" y1="94" x2="180" y2="94" stroke="#b91c1c"/><text x="137" y="105" font-size="9" fill="#b91c1c" text-anchor="middle">Lt (traslapo)</text>' : '<line x1="95" y1="94" x2="135" y2="94" stroke="#b91c1c"/><text x="115" y="105" font-size="9" fill="#b91c1c" text-anchor="middle">hF</text>'}
+    <text x="70" y="125" font-size="9" fill="${pls}" text-anchor="middle">anillo tD</text><text x="200" y="52" font-size="9" fill="#1f3a60" text-anchor="middle">${tub ? 'viga de tubo' : 'viga'}</text>
+    <text x="115" y="150" font-size="9" fill="${ln}" text-anchor="middle">Planta a la altura del ala superior (abajo, igual)</text></svg></figure>`;
+}
 function figPlacaApoyo(){
   const col = '#cbd5e1', ln = '#475569', nar = '#ea580c';
   return `<figure class="fig-ayuda"><svg viewBox="0 0 230 175" role="img" aria-label="Viga soldada a una placa de apoyo">
@@ -390,17 +403,27 @@ function seccionesDe0(c){
         ...(['DMO', 'DES'].includes(c.sismo) ? [campo(c, 'xEmp', 'Distancia del empalme a la cara de la columna [mm]', { h:'Debe quedar fuera de la zona de rótula (≥ d)' })] : []))
       + `<div class="f"><label class="ck"><input type="checkbox" data-k="vigaGrav" ${c.vigaGrav ? 'checked' : ''} ${esIng() ? '' : 'disabled'}/> Esta viga NO hace parte del pórtico sísmico (viga de gravedad): el empalme va sin requisitos sísmicos</label></div>`] ];
   const RIGS = { auto:'Automático (las diseña si hacen falta)', si:'Sí, siempre', no:'No poner' }, tub = c.miembro === 'tubo';
+  if(c.tipo === 'soldada' && c.soporte === 'tubo') Object.entries(Conex.TUBO_DEF).forEach(([k, v]) => { if(c[k] == null) c[k] = v; });
+  const tuboC = c.tipo === 'soldada' && c.soporte === 'tubo', anillo = tuboC && c.unTubo !== 'directa', trasA = anillo && (tub || c.uAla !== 'tope');
   if(c.tipo === 'soldada') return [
     ['miem', 'Miembro soldado', () => c.miembro === 'tubo' ? `Tubo ${c.H}×${c.B}×${c.tt} mm · ${c.aceroViga}` : `${c.viga} · ${c.aceroViga}`,
       g3(campo(c, 'miembro', 'Tipo', { sel:[['I', 'Perfil I'], ['tubo', 'Tubo rectangular']] }), c.miembro === 'tubo' ? '' : SELP('viga', 'Perfil'), campo(c, 'aceroViga', 'Acero', { sel:SEL_ACERO }))
       + (c.miembro === 'tubo' ? g3(campo(c, 'H', 'Alto H [mm]', { h:'En la dirección 2' }), campo(c, 'B', 'Ancho B [mm]'), campo(c, 'tt', 'Espesor t [mm]')) : '')],
     ...(c.soporte === 'alma' ? [['sold', 'Soldadura del alma de la viga', () => c.union === 'cjp' ? 'penetración completa' : `filete ${c.w} mm por ambas caras · ${c.electrodo}`,
       g3(campo(c, 'union', 'Tipo', { sel:[['filete', 'Filete por ambas caras'], ['cjp', 'Penetración completa']] }), c.union === 'cjp' ? '' : campo(c, 'w', 'Filete del alma [mm]', { h:'Al alma de la columna; toma el cortante V2' }), campo(c, 'electrodo', 'Electrodo', { sel:Object.keys(Conex.ELECTRODOS) }))]] : []),
-    ...(c.soporte === 'alma' ? [] : [['sold', 'Soldadura en todo el perímetro', () => c.union === 'cjp' ? 'penetración completa' : `filete ${tub ? 'b' : 'alas'} ${c.w} mm · ${tub ? 'd' : 'alma'} ${nz(c.wAlma) > 0 ? c.wAlma : c.w} mm · ${c.electrodo}${c.kds ? ' · con aumento por dirección' : ''}`,
+    ...(anillo ? [['anillo', 'Diafragma exterior (anillo)', () => `anillo ${c.tD} mm · patas ${c.hD} mm · ${c.aceroD} · ${trasA ? `traslapo ${c.Lt} mm, filete ${c.wT} mm` : `alas a tope, saliente ${c.hF} mm`} · anillo–columna ${c.unD === 'cjp' ? 'CJP' : `filete ${c.wD} mm`}`,
+      conFig(g3(...(tub ? [] : [campo(c, 'uAla', 'Alas de la viga al anillo', { sel:[['trasl', 'Anillo traslapado sobre las alas (filetes)'], ['tope', 'Alas recortadas, a tope con la punta (CJP)']] })]),
+        campo(c, 'tD', 'Espesor del anillo tD [mm]'), campo(c, 'hD', 'Patas a cada lado hD [mm]', { h:'Ancho del anillo al lado de la columna' }), campo(c, 'aceroD', 'Acero del anillo', { sel:SEL_ACERO }),
+        ...(trasA ? [campo(c, 'Lt', 'Traslapo sobre la viga Lt [mm]', { h:tub ? 'Sobre la cara superior (y bajo la inferior) del tubo' : 'Sobre el ala superior (y bajo la inferior)' }), campo(c, 'wT', 'Filete anillo–viga [mm]')]
+          : [campo(c, 'hF', 'Saliente hF [mm]', { h:'Delante de la cara; las alas se recortan esa longitud' })]),
+        campo(c, 'unD', 'Anillo a la columna', { sel:[['filete', 'Filete arriba y abajo'], ['cjp', 'Penetración completa']] }), ...(c.unD === 'cjp' ? [] : [campo(c, 'wD', 'Filete anillo–columna [mm]')]),
+        campo(c, 'wW', tub ? 'Filete caras laterales de la viga a la columna [mm]' : 'Filete del alma a la columna [mm]', { h:'Toma el cortante V2' }), campo(c, 'electrodo', 'Electrodo', { sel:Object.keys(Conex.ELECTRODOS) })),
+        figAnillo(trasA, tub))]] : []),
+    ...(c.soporte === 'alma' || anillo ? [] : [['sold', 'Soldadura en todo el perímetro', () => c.union === 'cjp' ? 'penetración completa' : `filete ${tub ? 'b' : 'alas'} ${c.w} mm · ${tub ? 'd' : 'alma'} ${nz(c.wAlma) > 0 ? c.wAlma : c.w} mm · ${c.electrodo}${c.kds ? ' · con aumento por dirección' : ''}`,
       g3(campo(c, 'union', 'Tipo de soldadura', { sel:[['filete', 'Filete en todo el contorno'], ['cjp', 'Penetración completa']] }),
         ...(c.union === 'cjp' ? [] : [campo(c, 'w', tub ? 'Filete caras horizontales (b) [mm]' : 'Filete de las alas w [mm]'), campo(c, 'wAlma', tub ? 'Filete caras verticales (d) [mm]' : 'Filete del alma [mm]', { h:'Vacío = igual al anterior' }), campo(c, 'electrodo', 'Electrodo', { sel:Object.keys(Conex.ELECTRODOS) })]))
       + (c.union === 'cjp' ? '' : ck('kds', 'Aplicar el aumento por dirección del filete (1 + 0.5·sen^1.5θ, J2-5): más resistencia donde la fuerza va de frente al cordón'))]]),
-    ...(c.soporte === 'alma' || tub ? [] : [['cart', 'Cartela bajo la viga', () => ({ no:'sin cartela', T:'A · de perfil (T cortada)', arm:'B · de platinas', pl:'D · platina sola' }[c.cart || 'no']) + (c.cart && c.cart !== 'no' ? ` · Lh ${c.LhC} × hh ${c.hhC} mm` : ''),
+    ...(c.soporte === 'alma' || tub || tuboC ? [] : [['cart', 'Cartela bajo la viga', () => ({ no:'sin cartela', T:'A · de perfil (T cortada)', arm:'B · de platinas', pl:'D · platina sola' }[c.cart || 'no']) + (c.cart && c.cart !== 'no' ? ` · Lh ${c.LhC} × hh ${c.hhC} mm` : ''),
       conFig(g3(campo(c, 'cart', 'Tipo de cartela', { info:true, sel:[['no', 'Sin cartela'], ['T', 'A · De perfil (T cortada)'], ['arm', 'B · De platinas (alma + patín)'], ['pl', 'D · Platina sola (sin patín)']] }),
         ...(c.cart && c.cart !== 'no' ? [campo(c, 'LhC', 'Largo Lh [mm]', { info:true, h:'A lo largo de la viga, desde la cara' }), campo(c, 'hhC', 'Alto hh [mm]', { info:true, h:'En la cara de la columna; θ ≈ 30° es lo usual' }),
           ...(c.cart === 'T' ? [SELP('perfilCart', 'Perfil del que se corta', '— el mismo de la viga —')] : []),
@@ -412,12 +435,19 @@ function seccionesDe0(c){
         + (c.cart === 'pl' ? '<div class="note amber">Platina sola: solo para estructuras livianas; se revisa el largo del borde libre. Con sismo DMO o DES no sirve.</div>' : '')
         + (c.cart && c.cart !== 'no' && (c.sismo === 'DMO' || c.sismo === 'DES') ? '<div class="note red">La viga con cartela soldada no es una conexión precalificada (AISC 358): con DMO o DES la conexión sale «No cumple».</div>' : ''),
         figCartela(c.cart))]]),
-    ['sop', 'Soporte', () => c.soporte === 'placa' ? `Placa t ${c.tSop} mm · ${c.aceroSop}` : c.columna ? `${c.soporte === 'alma' ? 'Alma' : 'Ala'} de ${c.columna} · ${c.aceroCol}${c.dosLados ? ` · viga al otro lado M₂ ${c.Mu2}` : ''} · placas: ${(RIGS[c.rigCol || 'auto'] || '').split(' (')[0].toLowerCase()}` : 'columna sin revisar',
-      g3(campo(c, 'soporte', 'Se suelda a', { sel:[['col', 'Ala de una columna (eje fuerte)'], ['alma', 'Alma de una columna (eje débil)'], ['placa', 'Una placa']] }),
-        ...(c.soporte === 'placa' ? [campo(c, 'tSop', 'Espesor de la placa [mm]'), campo(c, 'aceroSop', 'Acero', { sel:SEL_ACERO })]
+    ['sop', 'Soporte', () => tuboC ? `Columna de tubo ${c.Hc}×${c.Bc}×${c.tc} mm · ${c.aceroColT} · ${anillo ? 'con diafragma exterior' : 'viga directa a la cara'}${c.dosLados ? ` · viga al otro lado M₂ ${c.Mu2}` : ''}` : c.soporte === 'placa' ? `Placa t ${c.tSop} mm · ${c.aceroSop}` : c.columna ? `${c.soporte === 'alma' ? 'Alma' : 'Ala'} de ${c.columna} · ${c.aceroCol}${c.dosLados ? ` · viga al otro lado M₂ ${c.Mu2}` : ''} · placas: ${(RIGS[c.rigCol || 'auto'] || '').split(' (')[0].toLowerCase()}` : 'columna sin revisar',
+      g3(campo(c, 'soporte', 'Se suelda a', { sel:[['col', 'Ala de una columna (eje fuerte)'], ['alma', 'Alma de una columna (eje débil)'], ['tubo', 'Columna de tubo (cuadrado o rectangular)'], ['placa', 'Una placa']] }),
+        ...(tuboC ? [campo(c, 'unTubo', 'Unión a la columna', { sel:[['anillo', 'Con diafragma exterior (anillo)'], ['directa', 'Directa a la cara del tubo']] }),
+          campo(c, 'Hc', 'Hc: lado paralelo a la viga [mm]'), campo(c, 'Bc', 'Bc: cara donde llega la viga [mm]'), campo(c, 'tc', 'Espesor t [mm]', { h:'Con A500 se diseña con 0.93t' }), campo(c, 'aceroColT', 'Acero', { sel:SEL_ACERO }),
+          ...(anillo ? [] : [campo(c, 'Pc', 'Compresión en la columna Pc [kN]', { h:'Reduce la resistencia de la cara (Qf)' })])]
+        : c.soporte === 'placa' ? [campo(c, 'tSop', 'Espesor de la placa [mm]'), campo(c, 'aceroSop', 'Acero', { sel:SEL_ACERO })]
           : [SELP('columna', 'Perfil de la columna', '— No revisar la columna —'), campo(c, 'aceroCol', 'Acero', { sel:SEL_ACERO })]))
       + (c.soporte === 'placa' ? figPlacaApoyo() : '')
-      + (c.soporte === 'placa' || !c.columna ? '' : (c.soporte === 'alma' ? '' : ck('colTope', 'La unión está en el extremo superior de la columna'))
+      + (tuboC ? ck('dosLados', 'Llega otra viga a momento al otro lado de la columna')
+        + (c.dosLados ? g3(campo(c, 'Mu2', 'Momento de la otra viga M₂ [kN·m]'), campo(c, 'sentido2', 'Los dos momentos', { sel:[['opuesto', 'Opuestos (cargas de gravedad)'], ['mismo', 'Mismo sentido (sismo o viento)']] })) : '')
+        + ck('capViga', 'Diseñar la unión para la capacidad de la viga (1.1·Ry·Fy·Zx): la viga fluye antes que la unión')
+        + '<div class="note amber">Viga a columna de tubo: no es una conexión precalificada (AISC 358). Para pórticos sísmicos se diseña con la capacidad de la viga.</div>' : '')
+      + (c.soporte === 'placa' || tuboC || !c.columna ? '' : (c.soporte === 'alma' ? '' : ck('colTope', 'La unión está en el extremo superior de la columna'))
         + ck('dosLados', c.soporte === 'alma' ? 'Llega otra viga a momento al otro lado del alma' : 'Llega otra viga a momento al otro lado de la columna')
         + (c.dosLados ? g3(campo(c, 'Mu2', 'Momento de la otra viga M₂ [kN·m]', { h:'Misma altura de viga' }), campo(c, 'sentido2', 'Los dos momentos', { sel:[['opuesto', 'Opuestos (cargas de gravedad)'], ['mismo', 'Mismo sentido (sismo o viento)']], h:'Opuestos: el alma se aprieta por los dos lados (J10-8). Mismo sentido: el panel recibe la suma' })) : '')
         + `<h4 class="sub">Placas de continuidad de la columna${c.soporte === 'alma' ? ' (obligatorias si hay momento)' : ''}</h4>`
@@ -656,7 +686,7 @@ function formHTML(c){
       <button type="button" class="sec-hd" aria-expanded="${ab.includes(k)}"><i>${i + 1}</i><b>${t}</b><small data-res="${k}">${esc(res())}</small><span class="car" aria-hidden="true">▾</span></button>
       <div class="sec-bd">${body}</div></section>`).join('');
 }
-const GRUPOS = { pernos:'Pernos', chapa:'Chapa', angulares:'Angulares', angular:'Angular de asiento', rigidizador:'Platina de rigidez', alas:'Empalme de las alas', almaPl:'Empalme del alma', alma:'Alma', diagonal:'Diagonal', cartela:'Cartela', concreto:'Concreto', anclajes:'Anclajes', placa:'Placa', soldadura:'Soldadura', soporte:'Soporte', viga:'Viga', columna:'Columna', panel:'Zona de panel', placas:'Placas de continuidad', cortante:'Transmisión del cortante', scwb:'Columna fuerte – viga débil' };
+const GRUPOS = { anillo:'Diafragma exterior (anillo)', pernos:'Pernos', chapa:'Chapa', angulares:'Angulares', angular:'Angular de asiento', rigidizador:'Platina de rigidez', alas:'Empalme de las alas', almaPl:'Empalme del alma', alma:'Alma', diagonal:'Diagonal', cartela:'Cartela', concreto:'Concreto', anclajes:'Anclajes', placa:'Placa', soldadura:'Soldadura', soporte:'Soporte', viga:'Viga', columna:'Columna', panel:'Zona de panel', placas:'Placas de continuidad', cortante:'Transmisión del cortante', scwb:'Columna fuerte – viga débil' };
 // «Qué cambiar» bajo un chequeo que no cumple (opción A de Amo, 25-nov; por ahora en la placa base)
 function fixRow(f){
   const res = !f.patch || f.ratio === undefined ? '' : f.ratio == null ? ' → este chequeo deja de aplicar' : ` → relación ${f2(f.ratio, 2)}`;
@@ -935,6 +965,7 @@ function dibBase(c, r){
   return `<div class="fig-par"><div><div class="fig-tit">Planta</div>${planta}</div><div><div class="fig-tit">Corte</div>${corte}</div></div>`;
 }
 function dibSoldada(c, r){
+  if(c.soporte === 'tubo' && r.geo?.tubo) return dibSoldadaTubo(c, r);
   if(c.soporte === 'alma'){ const g = r.geo; return `<div class="fig-par"><div><div class="fig-tit">Planta</div>${svgPlantaDebil(c.dosLados, opDebil(c), c.miembro === 'tubo')}</div><div><div class="fig-tit">Corte por el eje de la viga</div>${svgCorteDebil(opDebil(c), { ts:g.rig?.ts, Lt:c.Lt, wT:c.wT, w:c.union === 'cjp' ? '' : c.w, viga:g.m.nom, tub:c.miembro === 'tubo' })}</div></div>`
     + `<div class="hint" style="text-align:center">Corte por el eje de la viga · viga al alma de ${esc(c.columna)} · ${opDebil(c) === 'tope' ? 'alas a tope (CJP) con la placa' : c.miembro === 'tubo' ? 'placas traslapadas sobre las caras del tubo' : 'placas traslapadas sobre las alas'}</div>`; }
   const al = c.soporte === 'alma', m = r.geo.m, cl0 = c.soporte !== 'placa' ? Conex.perfil(c.columna) : null, cl = al ? null : cl0, ts = al && cl0 ? cl0.tw : cl ? cl.tf : +c.tSop || 20, dc = cl ? cl.d : al && r.geo.rig ? ts + r.geo.rig.bs + 30 : al ? 60 : ts;
@@ -965,6 +996,39 @@ function dibSoldada(c, r){
     <text x="${ox + m.bf * k2 / 2}" y="${Y(m.d) + 16}" class="lbl" text-anchor="middle">${cjp ? 'penetración completa' : `filete ${c.w} mm en todo el contorno`}</text>`;
   return `<svg viewBox="0 0 ${ox + m.bf * k2 + 30} ${Y(Dt + 40) + 22}" class="dsvg" role="img" aria-label="Unión soldada en todo el perímetro">${h}</svg>
     <div class="hint" style="text-align:center">Izquierda: elevación · Derecha: sección en la cara del soporte (en naranja la soldadura)</div>`;
+}
+// Viga a columna de tubo: elevación (izquierda) y planta a la altura del ala superior (derecha), a escala (pedido de Amo 5-dic)
+function dibSoldadaTubo(c, r){
+  const m = r.geo.m, t = r.geo.tubo, an = t.un === 'anillo', tD = an ? t.tD : 0, hD = an ? t.hD : 0, tras = an && t.tras;
+  const pl = '#c4b5fd', pls = '#6d28d9', nar = '#ea580c';
+  const Lv = 2.2 * m.d + (tras ? t.Lt : an ? t.hF : 0), W1 = t.Hc + Lv + 2 * hD, H1 = m.d + 2 * tD + 160, k = Math.min(260 / W1, 230 / H1);
+  const X = v => 20 + (v + hD) * k, Y = v => 30 + (v + 80) * k;
+  // elevación: columna (x 0..Hc), viga desde la cara x = Hc
+  let h = `<rect x="${X(0)}" y="${Y(-80 - tD)}" width="${t.Hc * k}" height="${(m.d + 160 + 2 * tD) * k}" fill="#cbd5e1" stroke="#334155"/><line x1="${X(t.tc0)}" y1="${Y(-80 - tD)}" x2="${X(t.tc0)}" y2="${Y(m.d + 80 + tD)}" stroke="#94a3b8"/><line x1="${X(t.Hc - t.tc0)}" y1="${Y(-80 - tD)}" x2="${X(t.Hc - t.tc0)}" y2="${Y(m.d + 80 + tD)}" stroke="#94a3b8"/>`;
+  const xb = an && !tras ? t.Hc + t.hF : t.Hc;
+  h += `<rect x="${X(xb)}" y="${Y(0)}" width="${(t.Hc + Lv - xb) * k}" height="${m.d * k}" fill="#dbeafe" stroke="#1f3a60"/><rect x="${X(xb)}" y="${Y(0)}" width="${(t.Hc + Lv - xb) * k}" height="${m.tf * k}" fill="#475569"/><rect x="${X(xb)}" y="${Y(m.d - m.tf)}" width="${(t.Hc + Lv - xb) * k}" height="${m.tf * k}" fill="#475569"/>`;
+  if(an){ const xe = tras ? t.Hc + t.Lt : t.Hc + t.hF;
+    if(!tras) h += `<rect x="${X(t.Hc)}" y="${Y(m.tf)}" width="${t.hF * k}" height="${(m.d - 2 * m.tf) * k}" fill="#dbeafe" stroke="#1f3a60"/>`;
+    [tras ? -tD : 0, tras ? m.d : m.d - tD].forEach(y => { h += `<rect x="${X(-hD)}" y="${Y(y)}" width="${(xe + hD) * k}" height="${tD * k}" fill="${pl}" stroke="${pls}"/>`; });
+    h += tras ? `<line x1="${X(xe)}" y1="${Y(-tD)}" x2="${X(xe)}" y2="${Y(0)}" stroke="${nar}" stroke-width="3"/><line x1="${X(xe)}" y1="${Y(m.d)}" x2="${X(xe)}" y2="${Y(m.d + tD)}" stroke="${nar}" stroke-width="3"/>`
+      : `<line x1="${X(xe)}" y1="${Y(0)}" x2="${X(xe)}" y2="${Y(m.tf)}" stroke="${nar}" stroke-width="3"/><line x1="${X(xe)}" y1="${Y(m.d - m.tf)}" x2="${X(xe)}" y2="${Y(m.d)}" stroke="${nar}" stroke-width="3"/>`;
+    h += `<text x="${X(-hD)}" y="${Y(-tD) - 4}" font-size="9" fill="${pls}">anillo ${tD} mm</text>`; }
+  h += `<line x1="${X(t.Hc) + 1.5}" y1="${Y(an ? m.tf : 0)}" x2="${X(t.Hc) + 1.5}" y2="${Y(an ? m.d - m.tf : m.d)}" stroke="${nar}" stroke-width="3"/>`;
+  h += `<text x="${X(t.Hc + Lv * 0.6)}" y="${Y(m.d / 2) + 3}" font-size="9" fill="#1f3a60" text-anchor="middle">${esc(m.nom)}</text><text x="${X(t.Hc / 2)}" y="${Y(m.d + 80 + tD) + 12}" font-size="9" fill="#334155" text-anchor="middle">tubo ${t.Hc}×${t.Bc}×${t.tc0}</text>`;
+  // planta
+  const ox = X(t.Hc + Lv) + 30, k2 = Math.min(k, 170 / (t.Bc + 2 * hD)), P = (u, v) => `${ox + u * k2},${Y(-80) + 10 + v * k2}`, Bc = t.Bc, Hc = t.Hc;
+  let p = '';
+  if(an){ const xe = Hc + (tras ? t.Lt : t.hF), bt = tras ? t.b : m.bf, y0 = hD + Bc / 2 - bt / 2, ytap = Math.min(hD * 1.2 + 10, (Bc + 2 * hD - bt) / 2);
+    p += `<polygon points="${P(-hD, 0)} ${P(Hc + hD, 0)} ${P(Hc + hD + ytap * 0.8, ytap)} ${P(xe, y0)} ${P(xe, y0 + bt)} ${P(Hc + hD + ytap * 0.8, Bc + 2 * hD - ytap)} ${P(Hc + hD, Bc + 2 * hD)} ${P(-hD, Bc + 2 * hD)}" fill="${pl}" stroke="${pls}"/>`; }
+  const yb = hD + Bc / 2 - m.bf / 2;
+  p += `<rect x="${ox + (an && !tras ? Hc + t.hF : Hc) * k2}" y="${Y(-80) + 10 + yb * k2}" width="${(Lv - (an && !tras ? t.hF : 0)) * k2}" height="${m.bf * k2}" fill="#dbeafe" stroke="#1f3a60" ${tras ? 'opacity=".75"' : ''}/>`;
+  p += `<rect x="${ox}" y="${Y(-80) + 10 + hD * k2}" width="${Hc * k2}" height="${Bc * k2}" fill="#cbd5e1" stroke="#334155"/><rect x="${ox + t.tc0 * k2}" y="${Y(-80) + 10 + (hD + t.tc0) * k2}" width="${(Hc - 2 * t.tc0) * k2}" height="${(Bc - 2 * t.tc0) * k2}" fill="#fff" stroke="#94a3b8"/>`;
+  if(an) p += `<rect x="${ox}" y="${Y(-80) + 10 + hD * k2}" width="${Hc * k2}" height="${Bc * k2}" fill="none" stroke="${nar}" stroke-width="2.5"/>`;
+  if(tras){ const bt = t.b, y0 = hD + Bc / 2 - bt / 2; p += `<rect x="${ox + Hc * k2}" y="${Y(-80) + 10 + y0 * k2}" width="${t.Lt * k2}" height="${bt * k2}" fill="${pl}" stroke="${nar}" stroke-width="2"/>`; }
+  else if(!an) p += `<line x1="${ox + Hc * k2 + 1.5}" y1="${Y(-80) + 10 + yb * k2}" x2="${ox + Hc * k2 + 1.5}" y2="${Y(-80) + 10 + (yb + m.bf) * k2}" stroke="${nar}" stroke-width="3"/>`;
+  const Wt = ox + (Hc + Lv) * k2 + 20, Ht = Math.max(Y(m.d + 80 + tD) + 22, Y(-80) + 20 + (Bc + 2 * hD) * k2);
+  return `<svg viewBox="0 0 ${Wt} ${Ht}" class="dsvg" role="img" aria-label="Viga soldada a columna de tubo">${h}${p}</svg>
+    <div class="hint" style="text-align:center">Izquierda: elevación · Derecha: planta a la altura del ala superior · morado: anillo · naranja: soldadura</div>`;
 }
 function dibEmpCol(c, r){
   // Elevación de frente al alma: la columna de abajo y la de arriba, con las cubrejuntas, la soldadura o la placa de tope

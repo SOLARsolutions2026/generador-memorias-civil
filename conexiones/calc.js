@@ -1636,6 +1636,8 @@ function defaultsSoldada(){
     dosLados:false, Mu2:40, sentido2:'opuesto',                  // viga al otro lado de la columna
     rigCol:'auto', tsC:'', wsC:'', aceroRigC:'A36',              // placas de continuidad de la columna
     sismo:'no', Lh:6, Vg:30,                                     // WUF-W (AISC 358 cap. 8)
+    // Columna de tubo (pedido de Amo 5-dic): soporte 'tubo'; unión directa a la cara o con diafragma exterior (anillo)
+    ...TUBO_DEF,
     uDebil:'trasl', Lt:150, wT:6,                                // viga al alma de la columna: placas traslapadas (B) o alas a tope (A)
     // Cartela bajo el ala inferior (pedido de Amo 25-nov): 'no' | 'T' (de perfil) | 'arm' (platinas) | 'pl' (platina sola)
     cart:'no', LhC:600, hhC:300, perfilCart:'', tcw:10, bph:150, tph:12.7, aceroCart:'', wC:6, wCc:8, wPA:5, rigPunta:false };
@@ -1992,8 +1994,144 @@ function panelConDoubler(o){
 // con brazo z entre sus centroides → F = M/z + |P|/2 (horizontal). El patín lleva F/cosθ; la componente vertical F·tanθ la toma el alma
 // de la cartela en la cara y entra como carga concentrada al alma de la viga en la punta. La unión viga–columna (perímetro o CJP)
 // y la columna se revisan con la misma fuerza de ala (momento equivalente M·(d − tf)/z). Con sismo la rótula queda en la punta.
+// ── Viga soldada a una COLUMNA DE TUBO (pedido de Amo 5-dic; proyecto sin licencia, conexión no precalificada) ─────────────
+// unTubo 'anillo' = diafragma exterior: dos platinas alrededor de la columna a la altura de las alas de la viga; las alas (o las caras
+//   superior e inferior del tubo) se recortan hF y se sueldan a tope (CJP) con la punta del anillo; el alma (o las caras laterales del tubo)
+//   llega hasta la cara de la columna y toma el cortante. Fuerza del anillo por el MÉTODO DEL TIRANTE (tie method): las dos patas laterales
+//   del anillo llevan toda la fuerza del ala (límite inferior; MacRae et al., NZSEE 2019, comparado con CIDECT Guía 9).
+// unTubo 'directa' = viga de tubo soldada a la cara: plastificación de la cara de la columna y paredes laterales, NSR-10 F.2.11
+//   (AISC 360-10 K3, Tabla K3.2, conexión en T con flexión en el plano).
+// Con sismo (o «diseñar a la capacidad de la viga») el momento es 1.1·Ry·Fy·Zx de la viga (AISC 341 E1.6b(a)).
+const TUBO_DEF = { Hc:200, Bc:200, tc:6.35, aceroColT:'A500 Gr C', Pc:0, unTubo:'anillo', uAla:'trasl', tD:12.7, hD:60, hF:75, aceroD:'A572 Gr 50', unD:'filete', wD:8, wW:6, capViga:false };
+function miembroSold(c){
+  if(c.miembro === 'tubo'){ const H = +c.H, B = +c.B, t = +c.tt, Hi = H - 2 * t, Bi = B - 2 * t;
+    return { nom:`Tubo ${H}×${B}×${t}`, d:H, bf:B, tf:t, tw:t, A:H * B - Hi * Bi, Zx:(B * H * H - Bi * Hi * Hi) / 4, Zy:(H * B * B - Hi * Bi * Bi) / 4, Aw2:2 * H * t, Aw3:2 * B * t, tub:true }; }
+  const pf = (G.PERFILES_LAM || []).find(x => x[0] === c.viga); if(!pf) return null;
+  return { nom:pf[0], d:pf[2], bf:pf[3], tw:pf[4], tf:pf[5], r:pf[6], A:pf[7], Zx:pf[10], Zy:pf[13], kg:pf[16], Aw2:pf[2] * pf[4], Aw3:2 * pf[3] * pf[5] };
+}
+function calcSoldadaTubo(c){
+  const g = k => (c[k] === '' || c[k] == null) ? TUBO_DEF[k] : c[k];
+  const ch = [], req = [], av = [], pasos = [], add = addF(ch), E = 200000;
+  const m = miembroSold(c); if(!m) return { error:'Escoja el perfil de la viga.' };
+  const am = ACEROS[c.aceroViga], FEXX = ELECTRODOS[c.electrodo] || 483, act = ACEROS[g('aceroColT')] || ACEROS['A500 Gr C'];
+  const Hc = +g('Hc'), Bc = +g('Bc'), tc0 = +g('tc'); if(!(Hc > 0 && Bc > 0 && tc0 > 0)) return { error:'Escriba las medidas del tubo de la columna.' };
+  const tc = /A500/.test(g('aceroColT')) ? 0.93 * tc0 : tc0, Ac = Hc * Bc - (Hc - 2 * tc) * (Bc - 2 * tc);
+  const P = nz(c.P), V3 = nz(c.V3), T = nz(c.T), M2 = nz(c.M2); let V2 = Math.abs(nz(c.Vu)), M3 = Math.abs(nz(c.Mu));
+  const wMinT = t => t <= 6 ? 3 : t <= 13 ? 5 : t <= 19 ? 6 : 8;
+  pasos.push(`Columna de tubo ${Hc}×${Bc}×${tc0} mm (${g('aceroColT')}, Fy ${act.Fy} MPa)${tc !== tc0 ? `; espesor de diseño 0.93t = ${r2(tc)} mm (F.2.2.4)` : ''}; Hc = lado paralelo a la viga, Bc = cara donde llega la viga`);
+  pasos.push(`Viga ${m.nom} (${c.aceroViga}): d = ${m.d}, b = ${m.bf}, tf = ${m.tf}, tw = ${m.tw} mm · P = ${r2(P)} kN, V2 = ${r2(V2)} kN, M3 = ${r2(M3)} kN·m`);
+  // Momento de diseño: con sismo o a la capacidad de la viga, 1.1·Ry·Fy·Zx (AISC 341 E1.6b(a))
+  const sis = ['DMO', 'DES'].includes(c.sismo) ? c.sismo : '';
+  if(sis || c.capViga){ const Ry = RY(c.aceroViga), Mc = 1.1 * Ry * am.Fy * m.Zx / 1e6;
+    pasos.push(`Diseño a la capacidad de la viga: 1.1·Ry·Fy·Zx = 1.1 · ${Ry} · ${am.Fy} · ${r1(m.Zx / 1e3)}×10³ = ${r2(Mc)} kN·m (AISC 341 E1.6b(a))`);
+    if(Mc > M3) M3 = Mc;
+    if(sis){ const Lh = Math.max(+c.Lh || 0, 0.1), Vh = 2 * Mc / Lh + Math.abs(+c.Vg || 0); pasos.push(`Cortante con la capacidad: V = 2·M/L + Vg = ${r2(Vh)} kN (L = ${r2(Lh)} m)`); if(Vh > V2) V2 = Vh; }
+    av.push(`Unión viga–columna de tubo: NO es una conexión precalificada (AISC 358). Se diseñó para que la viga fluya antes que la unión (${r2(M3)} kN·m).`); }
+  if(Math.abs(M2) > 0 || Math.abs(T) > 0 || Math.abs(V3) > 0) av.push('V3, M2 y T no se revisan en la unión a la columna de tubo; si son importantes, revíselos aparte.');
+  const dos = !!c.dosLados, Mu2 = dos ? Math.abs(+c.Mu2 || 0) : 0, op = dos && c.sentido2 !== 'mismo';
+  let sug = null;
+
+  if(g('unTubo') === 'directa'){
+    // ── Viga de tubo soldada directa a la cara de la columna: NSR-10 F.2.11 (AISC 360-10 Tabla K3.2, T, flexión en el plano) ──
+    if(!m.tub){ req.push(['Viga de perfil I directa a la cara del tubo: el capítulo K no cubre las alas como platinas transversales con momento', false, 'use el diafragma exterior (anillo)']);
+      return fin(ch, req, av, pasos, { m, tubo:{ Hc, Bc, tc0, un:'directa' } }); }
+    const Bb = m.bf, Hb = m.d, tb = m.tf, beta = Bb / Bc, eta = Hb / Bc, Fy = act.Fy;
+    const Pc = Math.max(0, nz(g('Pc'))), U = Pc * 1000 / (Fy * Ac), Qf = Pc > 0 ? Math.min(1, 1.3 - 0.4 * U / beta) : 1;
+    pasos.push(`β = Bb/B = ${Bb}/${Bc} = ${r3(beta)} · η = Hb/B = ${r3(eta)} · columna: Pc = ${r2(Pc)} kN (compresión), U = Pc/(Fy·Ag) = ${r3(U)} → Qf = ${r3(Qf)}`);
+    req.push(['Límites de K3: β ≥ 0.25', beta >= 0.25 - 1e-9, r3(beta)]);
+    req.push(['Límites de K3: pared de la columna B/t ≤ 35', Bc / tc <= 35 + 1e-9, `${r1(Bc / tc)} (t de diseño ${r2(tc)} mm)`]);
+    req.push(['Límites de K3: pared de la viga B/t y H/t ≤ 35', Math.max(Bb, Hb) / tb <= 35 + 1e-9, r1(Math.max(Bb, Hb) / tb)]);
+    req.push(['Límites de K3: 0.5 ≤ Hb/Bb ≤ 2.0', Hb / Bb >= 0.5 - 1e-9 && Hb / Bb <= 2 + 1e-9, r2(Hb / Bb)]);
+    let Mn, ref, txt;
+    if(beta <= 0.85){ Mn = Fy * tc * tc * Hb * (1 / (2 * eta) + 2 / Math.sqrt(1 - beta) + eta / (1 - beta)) * Qf / 1e6; ref = 'F.2.11 (K3, Tabla K3.2: plastificación de la cara), φ = 1.00';
+      txt = `Mn = Fy·t²·Hb·[1/(2η) + 2/√(1−β) + η/(1−β)]·Qf`; }
+    else { Mn = 0.5 * Fy * tc * (Hb + 5 * tc) ** 2 / 1e6; ref = 'F.2.11 (K3, Tabla K3.2: fluencia de las paredes laterales), φ = 1.00'; txt = 'Mn = 0.5·Fy·t·(Hb + 5t)²';
+      const beoi = Math.min(Bb, 10 / (Bc / tc) * (Fy * tc / (am.Fy * tb)) * Bb), Mb = am.Fy * (m.Zx - (1 - beoi / Bb) * Bb * Hb * tb) / 1e6;
+      add('viga', 'Fluencia de la viga por reparto desigual en la cara', 'F.2.11 (K3, Tabla K3.2), φ = 0.95', M3, 0.95 * Mb, 'kN·m', `beoi = ${r1(beoi)} mm`); }
+    add('columna', beta <= 0.85 ? 'Plastificación de la cara de la columna' : 'Paredes laterales de la columna', ref, M3, Mn, 'kN·m', `${txt} = ${r2(Mn)} kN·m`);
+    if(Math.abs(P) > 0 && beta <= 0.85){ const Pn = Fy * tc * tc * (2 * eta / (1 - beta) + 4 / Math.sqrt(1 - beta)) * Qf / 1000;
+      add('columna', 'Axial + flexión de la viga sobre la cara (interacción K3-1)', 'F.2.11 (K2.3 + K3)', Math.abs(P) / Pn + M3 / Mn, 1, '', `|P|/φPn + M/φMn, φPn = ${r2(Pn)} kN`); }
+    // soldadura: la misma del perímetro, sobre la pared de la columna como «placa»
+    const rS = calcSoldada0({ ...c, soporte:'placa', tSop:tc, aceroSop:g('aceroColT'), sismo:'no', Mu:M3, Vu:V2, cart:'no', dosLados:false });
+    if(rS.error) return rS;
+    rS.ch.filter(x => x.grupo === 'soldadura').forEach(x => ch.push(x));
+    rS.ch.filter(x => x.grupo === 'soporte' && /Metal base/.test(x.nombre)).forEach(x => ch.push({ ...x, grupo:'columna', nombre:'Metal base de la pared de la columna junto al cordón' }));
+    rS.req.filter(r => /Filete/.test(r[0])).forEach(r => req.push(r));
+    if(rS.sug) sug = rS.sug;
+    if(c.union !== 'cjp' && sis) av.push('Con sismo se recomienda penetración completa en todo el contorno de la viga.');
+    if(dos) av.push('Viga al otro lado de la columna: la cara opuesta trabaja aparte; la zona de panel de la columna no se revisa en la unión directa.');
+    const r = fin(ch, req, av, pasos, { m, tubo:{ Hc, Bc, tc0, un:'directa' } }); if(sug) r.sug = sug; return r;
+  }
+
+  // ── Diafragma exterior (anillo) ──
+  const ad = ACEROS[g('aceroD')] || ACEROS['A572 Gr 50'], tD = +g('tD'), hD = +g('hD'), hF = +g('hF'), wD = +g('wD'), wW = +g('wW'), cjpD = g('unD') === 'cjp';
+  if(!(tD > 0 && hD > 0)) return { error:'Escriba el espesor y el ancho del anillo.' };
+  // Unión de las alas al anillo: 'trasl' = el anillo se prolonga Lt sobre el ala (o la cara del tubo) y se suelda con filetes; la viga llega entera
+  // a la cara de la columna (por defecto; con tubo siempre) · 'tope' = las alas se recortan hF y se sueldan a tope con la punta (solo perfil I).
+  const tras = m.tub || g('uAla') !== 'tope', Lt = +c.Lt || 0, wT = +c.wT || 0;
+  if(m.tub && g('uAla') === 'tope') av.push('Con viga de tubo el anillo va traslapado sobre las caras superior e inferior del tubo (no a tope); se calculó así.');
+  const brazo = tras ? m.d + tD : m.d - m.tf, b = tras ? (m.tub ? m.bf - 4 * m.tf : m.bf - 20) : m.bf;
+  if(!(b > 0)) return { error:'La viga es muy angosta para traslapar el anillo.' };
+  const F = M3 * 1000 / brazo + Math.abs(P) / 2, F2 = dos ? Mu2 * 1000 / brazo : 0, Fm = Math.max(F, F2);
+  pasos.push(`Fuerza en cada ${m.tub ? 'cara del tubo' : 'ala'}: F = M/${tras ? '(d + tD)' : '(d − tf)'} + |P|/2 = ${r2(M3)}·1000/${r1(brazo)} + ${r2(Math.abs(P))}/2 = ${r2(F)} kN${dos ? `; viga al otro lado F₂ = ${r2(F2)} kN (momentos ${op ? 'opuestos' : 'del mismo sentido'})` : ''}`);
+  pasos.push(tras ? `Anillo ${tD} mm (${g('aceroD')}): patas de ${hD} mm a cada lado de la columna; delante se prolonga Lt = ${Lt} mm encima de ${m.tub ? 'la cara superior del tubo' : 'el ala superior'} (y debajo de la inferior) con ancho b = ${r1(b)} mm${m.tub ? ' (parte plana: B − 4t)' : ' (bf − 20)'}, soldado con filetes de ${wT} mm; la viga llega entera a la cara de la columna`
+    : `Anillo ${tD} mm (${g('aceroD')}): patas de ${hD} mm a cada lado de la columna, saliente hF = ${hF} mm; las alas de la viga se recortan hF y se sueldan a tope con la punta del anillo (ancho ${m.bf} mm)`);
+  pasos.push('Método del tirante: las dos patas laterales llevan toda la fuerza del ala → 2·hD·tD·Fy (límite inferior, no cuenta la pared del tubo)');
+  if(tras){
+    const fT = fw2(FEXX, wT), Rl = 2 * Lt * fT, Rt = b * fT, capT = Math.max(Rl + Rt, 0.85 * Rl + 1.5 * Rt), blq = (Fu, t) => 0.75 * (0.6 * Fu * 2 * Lt * t + Fu * b * t) / 1000;
+    add('anillo', `Filetes del anillo sobre ${m.tub ? 'la cara del tubo' : 'el ala'} de la viga`, 'F.2.10.2.4 (J2-4, J2.4c), φ = 0.75', F, capT, 'kN', `2 × ${Lt} mm + ${r1(b)} mm, w = ${wT} mm`);
+    add('anillo', 'Anillo: tensión en la lengüeta sobre la viga', 'F.2.4 (D2-1), φ = 0.90', F, 0.9 * ad.Fy * b * tD / 1000, 'kN', `0.9·Fy·b·tD, b = ${r1(b)} mm`);
+    add('anillo', 'Anillo: rotura junto a los filetes (bloque)', 'F.2.10.4.3 (J4-5), φ = 0.75', F, blq(ad.Fu, tD), 'kN', '0.6·Fu·2Lt·tD + Fu·b·tD');
+    add('viga', m.tub ? 'Cara del tubo de la viga: rotura junto a los filetes (bloque)' : 'Ala de la viga: rotura junto a los filetes (bloque)', 'F.2.10.4.3 (J4-5), φ = 0.75', F, blq(am.Fu, m.tf), 'kN', `0.6·Fu·2Lt·t + Fu·b·t, t = ${m.tf} mm`);
+    if(!(sis || c.capViga)) add('viga', 'Viga completa al final del traslapo', 'F.2.5 (φMp), φ = 0.90', M3, 0.9 * am.Fy * m.Zx / 1e6, 'kN·m', '0.9·Fy·Zx (del lado seguro se toma el momento de la cara)');
+    req.push(['Filete del anillo sobre la viga ≥ mínimo Tabla J2.4', wT >= wMinT(Math.min(tD, m.tf)), `${wT} ≥ ${wMinT(Math.min(tD, m.tf))} mm`]);
+    req.push(['Filete en el borde del anillo ≤ tD − 1.6 mm (J2.2b)', tD < 6 ? wT <= tD : wT <= tD - 1.6 + 1e-6, `${wT} ≤ ${r1(tD < 6 ? tD : tD - 1.6)} mm`]);
+    if(Lt < b) av.push(`El traslapo (${Lt} mm) es más corto que el ancho de la lengüeta (${r1(b)} mm); se recomienda Lt ≥ b.`);
+  } else {
+    add('viga', 'Ala de la viga a tensión en la junta con el anillo', 'F.2.4 (D2-1), φ = 0.90', F, 0.9 * am.Fy * m.bf * m.tf / 1000, 'kN', `0.9·Fy·bf·tf = 0.9·${am.Fy}·${m.bf}·${m.tf}`);
+    add('anillo', 'Anillo: punta que recibe el ala (tensión)', 'F.2.4 (D2-1), φ = 0.90', F, 0.9 * ad.Fy * m.bf * tD / 1000, 'kN', `0.9·Fy·bf·tD, bf = ${m.bf} mm`);
+    req.push(['Alas de la viga a tope con la punta del anillo: penetración completa', true, 'indicar en planos']);
+    req.push(['Saliente hF ≥ 50 mm para poder soldar la junta a tope', hF >= 50 - 1e-6, `${hF} mm`]);
+    req.push(['Anillo: tD ≥ espesor del ala de la viga', tD >= m.tf - 1e-6, `${tD} ≥ ${m.tf} mm`]);
+    av.push('Alas a tope: el alma va solo a cortante, así que el ala sola toma toda la fuerza. Si no alcanza, use el anillo traslapado.');
+  }
+  add('anillo', 'Anillo: patas laterales (método del tirante)', 'F.2.4 (D2-1), φ = 0.90', Fm, 0.9 * ad.Fy * 2 * hD * tD / 1000, 'kN', `0.9·Fy·2·hD·tD = 0.9·${ad.Fy}·2·${hD}·${tD}`);
+  const capW = fw2(FEXX, wD) * 4 * Hc;
+  if(cjpD) req.push(['Anillo a la columna con penetración completa en todo el contorno', true, 'indicar en planos']);
+  else { add('anillo', 'Filetes del anillo a las paredes laterales de la columna', 'F.2.10.2.4 (J2-4), φ = 0.75', Fm, capW, 'kN', `2 lados × 2 caras (arriba y abajo) × ${Hc} mm · filete ${wD} mm (se desprecia la cara del frente)`);
+    req.push(['Filete del anillo ≥ mínimo Tabla J2.4', wD >= wMinT(Math.min(tD, tc0)), `${wD} ≥ ${wMinT(Math.min(tD, tc0))} mm`]); }
+  add('columna', 'Metal base de las paredes laterales junto al anillo', 'F.2.10.2.4 · mín(1.0·0.6·Fy; 0.75·0.6·Fu)', Fm, Math.min(0.6 * act.Fy, 0.45 * act.Fu) * tc * Hc * 2 / 1000, 'kN', `2 paredes × ${Hc} mm × t = ${r2(tc)} mm`);
+  const Vp = !dos ? F : op ? Math.abs(F - F2) : F + F2, Rv = 0.9 * 0.6 * act.Fy * 2 * tc * Hc / 1000;
+  add('columna', 'Zona de panel (las dos paredes paralelas a la viga)', 'F.2.10.10.6 (J10-9), φ = 0.90', Vp, Rv, 'kN', `${!dos ? 'F' : op ? '|F − F₂|' : 'F + F₂'} contra 0.9·0.6·Fy·2·t·Hc`);
+  // cortante: alma (o caras laterales del tubo) soldada a la cara de la columna
+  const nL = 2, hw = m.d - 2 * m.tf - (m.tub ? 0 : 2 * (m.r || 0)), q = V2 / (nL * hw);
+  pasos.push(`Cortante: ${m.tub ? 'las dos caras laterales del tubo' : 'el alma'} llega${m.tub ? 'n' : ''} hasta la cara de la columna con ${m.tub ? 'un filete cada una' : 'filetes por ambas caras'} de ${wW} mm, largo ${r1(hw)} mm → q = V2/(2h) = ${r3(q)} kN/mm`);
+  add('soldadura', m.tub ? 'Filetes de las caras laterales de la viga a la columna' : 'Filetes del alma de la viga a la columna', 'F.2.10.2.4 (J2-4), φ = 0.75', q, fw2(FEXX, wW), 'kN/mm', `w = ${wW} mm`);
+  add('soldadura', 'Metal base de la viga junto a esos filetes', 'F.2.10.2.4 · φ = 0.75 · 0.6·Fu·t', m.tub ? q : 2 * q, 0.45 * am.Fu * m.tw / 1000, 'kN/mm', m.tub ? `pared t = ${m.tw} mm` : `dos cordones sobre tw = ${m.tw} mm`);
+  add('columna', 'Metal base de la cara de la columna junto a esos filetes', 'F.2.10.2.4 · φ = 0.75 · 0.6·Fu·t', m.tub ? q : 2 * q, 0.45 * act.Fu * tc / 1000, 'kN/mm', `t = ${r2(tc)} mm`);
+  req.push(['Filete del alma ≥ mínimo Tabla J2.4', wW >= wMinT(Math.min(m.tw, tc0)), `${wW} ≥ ${wMinT(Math.min(m.tw, tc0))} mm`]);
+  // requisitos del anillo
+  const lim = 0.56 * Math.sqrt(E / ad.Fy);
+  req.push(['Anillo: hD/tD ≤ 0.56√(E/Fy) (borde libre en la zona a compresión)', hD / tD <= lim + 1e-6, `${r1(hD / tD)} ≤ ${r1(lim)}`]);
+  req.push(['Transición del ancho del anillo a la punta con pendiente ≤ 1:2.5 (sin esquinas vivas)', true, 'indicar en planos']);
+  if(ch.some(x => x.grupo === 'columna' && x.ratio > 1)) av.push('La columna de tubo no alcanza (paredes o zona de panel): use un tubo de pared más gruesa o rellénelo de concreto; el anillo solo no lo resuelve.');
+  if(Bc / tc > 35) av.push(`La pared de la columna es esbelta (B/t = ${r1(Bc / tc)} > 35): el anillo es indispensable; no suelde la viga directa a la cara.`);
+  // 💡 anillo y filetes mínimos que cumplen
+  { const tN = ESP_PL.find(t => t >= Math.max(tras ? 6.4 : m.tf, F * 1000 / (0.9 * ad.Fy * b)) - 1e-6 && Math.ceil(Fm * 1000 / (0.9 * ad.Fy * 2 * t) / 10) * 10 <= lim * t + 1e-6);
+    if(tN){ const hN = Math.max(30, Math.ceil(Fm * 1000 / (0.9 * ad.Fy * 2 * tN) / 10) * 10);
+      const wN = cjpD ? wD : (WS_LISTA.find(w => w >= wMinT(Math.min(tN, tc0)) && fw2(FEXX, w) * 4 * Hc >= Fm) || wD);
+      let lap = null;
+      if(tras) [5, 6, 8, 10, 12, 14, 16].filter(x => x >= wMinT(Math.min(tN, m.tf)) && x <= (tN < 6 ? tN : tN - 1.6)).forEach(x => { for(let L = Math.max(75, Math.ceil(b / 25) * 25); L <= 450; L += 25){
+        const f = fw2(FEXX, x), cp = Math.max(2 * L * f + b * f, 0.85 * 2 * L * f + 1.5 * b * f), bl = t => 0.75 * (0.6 * 2 * L * t + b * t) / 1000;
+        if(cp >= F && bl(1) * ad.Fu * tN >= F && bl(1) * am.Fu * m.tf >= F){ const v = x * x * (2 * L + b); if(!lap || v < lap.v) lap = { wT:x, Lt:L, v }; break; } } });
+      const chg = tN !== tD || hN !== hD || wN !== wD || (lap && (lap.wT !== wT || lap.Lt !== Lt));
+      if(chg) sug = { tipo:'sold', ok:true, tD:tN, hD:hN, wD:wN, ...(lap ? { wT:lap.wT, Lt:lap.Lt } : {}),
+        txt:`💡 Anillo de ${tN} mm con patas de ${hN} mm${cjpD ? '' : `, filete anillo–columna de ${wN} mm`}${lap ? ` y traslapo de ${lap.Lt} mm con filete de ${lap.wT} mm` : ''}` }; } }
+  const r = fin(ch, req, av, pasos, { m, tubo:{ Hc, Bc, tc0, un:'anillo', tD, hD, hF, tras, Lt, b } }); if(sug) r.sug = sug; return r;
+}
 const CART_TIPOS = { T:'de perfil (T cortada)', arm:'de platinas (alma + patín)', pl:'de platina sola (sin patín)' };
 function calcSoldada(c){
+  if(c.soporte === 'tubo') return calcSoldadaTubo(c);
   const k = c.cart;
   if(!CART_TIPOS[k]) return calcSoldada0(c);
   if(c.miembro === 'tubo' || c.soporte === 'alma'){ const r = calcSoldada0(c);
@@ -2453,6 +2591,8 @@ function rigidez(c, R){
   if(c.tipo === 'soldada'){
     const g = R.geo || {}, mm = g.m; if(!mm) return null;
     const I = mm.tub ? inerciaTubo(mm.d, mm.bf, mm.tf) : inerciaPerfil(mm.nom);
+    if(c.soporte === 'tubo'){ if(g.tubo?.un !== 'anillo') return null;
+      notas.push('Columna de tubo con diafragma exterior (anillo): se considera rígida (el anillo reparte la fuerza a las cuatro paredes).'); return out({ tipo:'momento', Sj:Infinity, I, L:Lm, eta:2, ...clasificaRig(Infinity, Lm, I, E) }); }
     if(c.soporte !== 'col'){ notas.push(c.soporte === 'alma' ? 'Viga al alma de la columna (eje débil) con placas de continuidad: fuera del alcance de EN 1993-1-8; se considera rígida.' : 'Soldada a una placa: se considera rígida si la placa no se deforma fuera de su plano.');
       return out({ tipo:'momento', Sj:Infinity, I, L:Lm, eta:2, ...clasificaRig(Infinity, Lm, I, E) }); }
     const cl = perfil(c.columna);
@@ -2805,7 +2945,7 @@ const Conex = { ACEROS, PERNOS, DIAM, ELECTRODOS, BORDE_MIN, BORDE_CIZ, bordeMin
     if(!c._sinSug) try{ r.rigid = rigidez(c, r); }catch(e){ r.rigid = null; }
     if(!c._sinSug && !r.ok && c.tipo !== 'base' && r.ch) try{ arreglosGen(c, r); }catch(e){ }
     return r; },
-  defaults: t => (DEF[t] || defaultsAleta)(),
+  defaults: t => (DEF[t] || defaultsAleta)(), TUBO_DEF,
   CARAS, nudo:calcNudo, defaultsNudo, ajustarNudo, vigaDe };
 G.Conex = Conex;
 if(typeof module !== 'undefined') module.exports = Conex;
