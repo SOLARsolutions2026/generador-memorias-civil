@@ -198,6 +198,24 @@ function tablaSAP(lista){
   return filas.map(r => r.join('\t')).join('\n');
 }
 
+// Archivo para importar en el software (5-dic, Amo confirmó que File → Import → .s2k «agregar al modelo existente» funciona en su v24.2):
+// tabla «COMBINATION DEFINITIONS» con el mismo formato del archivo que exporta el software (sin GUID; el software los crea al importar).
+// CaseType = «Response Combo» si el término es otra combinación de la lista (envolventes, U7/U8…), si no «Linear Static» (caso de carga).
+function s2kSAP(lista){
+  const q = v => /^[A-Za-z0-9_.+\-]+$/.test(String(v)) ? String(v) : `"${String(v).replace(/"/g, "'")}"`, ids = new Set(lista.map(c => c.id));
+  const L = ['TABLE:  "COMBINATION DEFINITIONS"'];
+  for(const c of lista){
+    const res = c.grupo === 'Resistencia' || c.grupo === 'Impacto' || c.grupo === 'Otras';
+    Object.entries(c.sap).forEach(([p, f], i) => {
+      const ct = `CaseType=${q(ids.has(p) ? 'Response Combo' : 'Linear Static')}   CaseName=${q(p)}   ScaleFactor=${f}`;
+      L.push(i === 0 ? `   ComboName=${q(c.id)}   ComboType=${q(c.tipo || 'Linear Add')}   AutoDesign=No   ${ct}   SteelDesign=${res ? 'Strength' : 'None'}   ConcDesign=None   AlumDesign=None   ColdDesign=None`
+        : `   ComboName=${q(c.id)}   ${ct}`);
+    });
+  }
+  L.push(' ', 'END TABLE DATA', '');
+  return L.join('\r\n');
+}
+
 // Compara con las combinaciones que trae el modelo de SAP (Anexo C)
 function compararSAP(lista, combosSAP){
   const firma = o => Object.entries(o).filter(([, f]) => f).map(([p, f]) => `${p.toUpperCase()}:${r3(f)}`).sort().join('|');
@@ -254,6 +272,6 @@ function irregularidades(K){
 // Grupo de revisión de cada irregularidad (las que comparten figura y datos)
 const GRUPO_IRR = { '1aP':'1P', '1bP':'1P', '2P':'2P', '3P':'3P', '4P':'4P', '5P':'5P', '1aA':'1A', '1bA':'1A', '2A':'2A', '3A':'3A', '4A':'4A', '5aA':'5A', '5bA':'5A' };
 
-const api = { irregularidades, GRUPO_IRR, torsion, IRR_P, IRR_A, R0S, SIMB, defaults, patronesDeModelo, coefR, generar, calcular, leerExpr, expr, tablaSAP, compararSAP };
+const api = { irregularidades, GRUPO_IRR, torsion, IRR_P, IRR_A, R0S, SIMB, defaults, patronesDeModelo, coefR, generar, calcular, leerExpr, expr, tablaSAP, s2kSAP, compararSAP };
 if(typeof module !== 'undefined') module.exports = api; else root.Combos = api;
 })(typeof window !== 'undefined' ? window : globalThis);

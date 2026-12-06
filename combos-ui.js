@@ -112,7 +112,8 @@ function paneCombos(){
       <div class="f"><input data-a="otras.${i}.txt" value="${esc(o.txt || '')}" placeholder="Ej.: 1.2D + 1.0IMPx + 0.5Lr" ${ro_}/></div>${esIng() ? `<button class="btn sm danger" type="button" data-delk="${i}" aria-label="Quitar">✕</button>` : ''}</div>`).join('')}
     ${esIng() ? '<button class="btn sm" type="button" id="addK" style="margin-top:6px">＋ Agregar combinación</button>' : ''}
     <div class="hint" style="margin-top:4px">Símbolos: ${Object.keys(Combos.SIMB).join(', ')}.</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" type="button" id="copiaK">📋 Copiar tabla para el software / Excel</button><button class="btn" type="button" id="bajaK">⬇ Descargar (.txt)</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" type="button" id="copiaK">📋 Copiar tabla para el software / Excel</button><button class="btn" type="button" id="bajaK">⬇ Descargar (.txt)</button><button class="btn" type="button" id="s2kK">⬇ Archivo para importar (.s2k)</button></div>
+    <p class="hint" style="margin-top:6px">Para importar: en el software, File → Import → SAP2000 .s2k Text File → «Add to existing model». Antes borre las combinaciones con el mismo nombre (o todas las que reemplaza), porque si ya existen el software avisa error. Los nombres de los casos (D, Lr, W, Fx…) deben ser los mismos del modelo.</p>
     <div class="hint" style="margin-top:6px">La tabla sale con las mismas columnas de la ventana del software (ComboName, ComboType, AutoDesign, CaseName, ModeNumber, ScaleFactor y los cuatro diseños), una fila por caso, con las componentes antes de las envolventes. Para pegarla: <b>Edit → Interactive Database Editing → Combination Definitions</b>; borre primero todas las filas que haya (selecciónelas y «Delete Rows») y pegue en la primera celda de ComboName; revise y dé «Apply to Model». Al subir el modelo en el Anexo C, la app revisa que las combinaciones estén con los mismos factores.</div></div>`;
   h += `<div class="note blue">Estas tablas se explicarán en la <b>memoria general</b> (pendiente de construir); aquí se trabajan y se revisan.</div>`;
   pane(h);
@@ -154,6 +155,7 @@ function paneCombos(){
   const txt = () => Combos.tablaSAP(calcK().activas);
   // Copiar = sin la fila de títulos (se pega directo en la primera celda de ComboName del software); Descargar = con títulos
   $('#copiaK').onclick = async () => { try{ await navigator.clipboard.writeText(txt().split('\n').slice(1).join('\n')); toast('Tabla copiada (sin títulos). Pégala en la primera celda de ComboName del software.'); }catch(e){ toast('No se pudo copiar; usa Descargar.'); } };
+  $('#s2kK').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Combos.s2kSAP(calcK().activas)], { type:'text/plain' })); a.download = `${S.m.consecutivo}_combinaciones.s2k`; a.click(); toast('Archivo listo: impórtelo con «Add to existing model».'); };
   $('#bajaK').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt()], { type:'text/plain' })); a.download = `${S.m.consecutivo}_combinaciones.txt`; a.click(); };
 }
 
