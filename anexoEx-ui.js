@@ -147,6 +147,8 @@ function entradaCx(c, D, T){
     if(!c.eV && esColA) avisos.push('Escoja también la viga que llega al mismo nudo (casilla «Viga»); mientras tanto se usa la viga escrita en la conexión.');
   }
   if(CX_ARR.includes(c.tipo) && de && sd?.tipo === 'HSS'){ z.diag = 'tubo'; z.Bt = +de.B; z.tt = +de.t; z.aceroT = de.acero && /A500/.test(de.acero) ? de.acero : z.aceroT; ['diag', 'Bt', 'tt'].forEach(k => lock.add(k)); if(+de.B !== +de.H) avisos.push('La diagonal de tubo se revisa como tubo cuadrado de lado B.'); }
+  if(c.tipo === 'cruce'){   // diagonal continua (15-dic): su tubo con candado
+    if(a && sa?.tipo === 'HSS'){ z.BtC = +a.B; z.ttC = +a.t; z.aceroTC = a.acero && /A500/.test(a.acero) ? a.acero : ''; ['BtC', 'ttC', 'aceroTC'].forEach(k => lock.add(k)); if(+a.B !== +a.H) avisos.push('La diagonal continua de tubo se revisa como tubo cuadrado de lado B.'); } }
   if(c.tipo === 'base'){
     if(de && sd?.tipo === 'I'){ z.colTipo = 'I'; z.columna = de.perfil; lock.add('colTipo'); lock.add('columna'); }
     else if(de && sd?.tipo === 'HSS'){ z.colTipo = 'tubo'; z.Ht = +de.H; z.Bt = +de.B; z.tt = +de.t; ['colTipo', 'Ht', 'Bt', 'tt'].forEach(k => lock.add(k)); }
@@ -346,7 +348,7 @@ function pintarCx(c, D){
   $('#cxUne').innerHTML = uneHTML(c, D, ctx ? ctx.T || {} : null);
   enlazaUne(c, D, $('#cxUne'), (soloTexto) => { guardarMemoria(); if(soloTexto) debCx(c, D); else pintarCx(c, D); });
   const { z, lock } = entradaCx(c, D, ctx?.T);
-  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Hc', 'Columna Hc'], ['Bc', 'Columna Bc'], ['tc', 'Columna t'], ['tcC', 'Columna t'], ['Hv', 'Viga H'], ['Bv', 'Viga B'], ['tv', 'Viga t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
+  $('#cxLock').innerHTML = lock.size ? `<div class="cx-lock">${[['viga', 'Viga'], ['columna', 'Columna'], ['tSop', 'Soporte t'], ['Hc', 'Columna Hc'], ['Bc', 'Columna Bc'], ['tc', 'Columna t'], ['tcC', 'Columna t'], ['Hv', 'Viga H'], ['Bv', 'Viga B'], ['tv', 'Viga t'], ['Lp', 'Pedestal N'], ['Wp', 'Pedestal B'], ['fc', "f'c"], ['Bt', 'Tubo B'], ['tt', 'Tubo t'], ['BtC', 'Diagonal continua B'], ['ttC', 'Diagonal continua t'], ['H', 'Tubo H']].filter(([k]) => lock.has(k) && z[k] !== '' && z[k] != null).map(([k, t]) => `<span>${t} <b>${esc(z[k])}</b> 🔒</span>`).join('')}<span class="hint" style="background:none">del Anexo D (se cambian allá)</span></div>` : '';
   $('#cxCarg').innerHTML = cargasCxHTML(c, X);
   // secciones de datos (las de la app de conexiones) con los valores del Anexo D
   const ab = ConUI.abiertas();

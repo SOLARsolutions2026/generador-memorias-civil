@@ -1304,18 +1304,49 @@ function ufmEsquina(c, o){
 }
 // ── Cruce de diagonales en X: una pasa continua y la otra se corta y se une a una platina en el cruce (pedido de Amo 24-nov) ──
 function defaultsCruce(){
-  return { ...defaultsCartela(), tipo:'cruce', bPl:250, LcX:120, KX:1.0, nH:0, Lcr:120, K:1.0 };
+  return { ...defaultsCartela(), tipo:'cruce', bPl:250, LcX:120, KX:1.0, nH:0, Lcr:120, K:1.0, PuC:'', BtC:'', ttC:'', aceroTC:'', rRefC:false };
 }
 function cruceX(c, o){
-  const { av, pasos, req, add, Pa, P, tg, ag, dh } = o;
+  const { ch, av, pasos, req, add, Pa, P, tg, ag, dh } = o;
   const b = +c.bPl, Ag = b * tg, nH = Math.max(0, Math.round(nz(c.nH))), An = Math.min((b - nH * dh) * tg, 0.85 * Ag);
-  pasos.push(`Platina del cruce ${b} × ${tg} mm (${c.aceroG}): la fuerza de la diagonal interrumpida (${r2(Pa)} kN) pasa de una mitad a la otra a través de la platina, por encima de la diagonal continua.`);
+  pasos.push(`Platina del cruce ${b} × ${tg} mm (${c.aceroG}): la fuerza de la diagonal interrumpida (${r2(Pa)} kN) pasa de una mitad a la otra a través de la platina, ${['tubo', 'redondo'].includes(c.diag) ? 'que atraviesa la diagonal continua por una ranura en dos de sus paredes' : 'por encima de la diagonal continua'}.`);
   if(P > 0){
     add('cartela', 'Platina en el cruce: fluencia a tensión', 'F.2.10.4.1 (J4-1)', P, 0.9 * ag.Fy * Ag / 1000, 'kN', `Ag = ${r1(Ag)} mm²`);
     add('cartela', 'Platina en el cruce: rotura a tensión', 'F.2.10.4.1 (J4-2)', P, 0.75 * ag.Fu * An / 1000, 'kN', nH ? `${nH} agujeros de la unión a la diagonal continua; An = ${r1(An)} mm²` : `An = ${r1(An)} mm²`);
   } else {
     const KLr = nz(c.KX) * nz(c.LcX) / (tg / Math.sqrt(12));
     add('cartela', 'Platina en el cruce: pandeo entre los extremos de la diagonal interrumpida', 'F.2.10.4.4 (J4-6) / E3', Pa, 0.9 * fcrE3(ag.Fy, KLr) * Ag / 1000, 'kN', `KL/r = ${c.KX}·${c.LcX}/r = ${r1(KLr)}`);
+  }
+  // Diagonal continua de tubo con la ranura por donde pasa la platina (pedido de Amo 15-dic): se revisa su sección neta en el cruce
+  if(['tubo', 'redondo'].includes(c.diag)){
+    const red = c.diag === 'redondo', vac = v => String(v ?? '').trim() === '';
+    const Bc = vac(c.BtC) ? +(red ? c.Dt : c.Bt) : +c.BtC, tC = vac(c.ttC) ? +c.tt : +c.ttC, td = 0.93 * tC, ac = c.aceroTC || c.aceroT || 'A500 Gr C', A = ACEROS[ac] || ACEROS['A500 Gr C'];
+    const Ag = red ? Math.PI / 4 * (Bc * Bc - (Bc - 2 * td) ** 2) : Bc * Bc - (Bc - 2 * td) ** 2, wr = tg + 3, An = Ag - 2 * td * wr;
+    pasos.push(`Diagonal continua ${red ? `Ø${Bc}` : `${Bc}×${Bc}`}×${tC} mm (${ac}; t de diseño = 0.93·t = ${r2(td)} mm): en el cruce se le abre una ranura de tg + 3 = ${r1(wr)} mm en dos paredes para que pase la platina → An = Ag − 2·t·(tg + 3) = ${r1(Ag)} − 2·${r2(td)}·${r1(wr)} = ${r1(An)} mm² (U = 1: la sección sigue continua a los lados de la ranura; no se cuenta el aporte de la platina ni de sus filetes).`);
+    // Platinas de refuerzo de la continua (mismas medidas que las de la interrumpida): 2 sobre las caras sin ranura, pasando L2 más allá de cada extremo de la ranura
+    const refC = !red && !!c.rRefC, bR = +c.bRf || 100, tR = +c.tRf || 6.4, aR = ACEROS[c.aceroRf] || ACEROS['A572 Gr 50'], wR = +c.wRf || 4, AR = refC ? 2 * bR * tR : 0;
+    const capR = 0.75 * aR.Fu * AR / 1000, FdevR = aR.Fy * bR * tR / 1000, fwR = fw(ELECTRODOS[c.electrodo] || 483, wR), vPar = 2 * Math.min(0.6 * A.Fy, 0.75 * 0.6 * A.Fu) * td / 1000;
+    const L2 = Math.ceil(Math.max(bR, (FdevR / Math.max(fwR, 1e-9) - bR) / 2, FdevR / Math.max(vPar, 1e-9)) / 25) * 25;
+    if(refC) pasos.push(`Platinas de refuerzo en la diagonal continua: 2 de ${bR} × ${tR} mm (${c.aceroRf}) sobre las caras sin ranura, centradas en el cruce, pasando ${L2} mm más allá de cada extremo de la ranura (largo total = largo de la ranura + 2·${L2} mm); en la sección de la ranura suman 2·b·t = ${r1(AR)} mm² con su Fu = ${aR.Fu} MPa.`);
+    const nr = refC ? ` + 2 platinas ${bR}×${tR}` : '';
+    if(['DMO', 'DES'].includes(c.sismo)){
+      const Ry = RY(ac), Rt = RT(ac), dem = Ry * A.Fy * Ag / 1000;
+      pasos.push(`Sismo ${c.sismo}: la diagonal continua también fluye, así que su sección en la ranura debe resistir Ry·Fy·Ag = ${Ry}·${A.Fy}·${r1(Ag)}/1000 = ${r2(dem)} kN.`);
+      add('cont', 'Diagonal continua: rotura en la ranura (sismo)', `AISC 341 F2.5b / F.2.10.4.1 (J4-2)${refC ? ' + platinas de refuerzo' : ''}`, dem, 0.75 * Rt * A.Fu * An / 1000 + capR, 'kN', `0.75·Rt·Fu·An con Rt = ${Rt} · An = ${r1(An)} mm²${nr}`);
+    } else {
+      const PuC = vac(c.PuC) ? nz(c.Pu) : nz(c.PuC);
+      if(vac(c.PuC)) av.push('Diagonal continua: no se escribió su fuerza («Pu de la diagonal continua»); se revisó con la misma de la diagonal interrumpida.');
+      if(PuC > 0) add('cont', 'Diagonal continua: rotura a tensión en la ranura', `F.2.10.4.1 (J4-2)${refC ? ' + platinas de refuerzo' : ''}`, PuC, 0.75 * A.Fu * An / 1000 + capR, 'kN', `An = ${r1(An)} mm² · U = 1${nr}`);
+      else if(PuC < 0) add('cont', 'Diagonal continua: fluencia del área neta en la ranura (compresión)', 'F.2.10.4.1 (J4-1) con An', Math.abs(PuC), 0.9 * A.Fy * (An + (refC ? AR * aR.Fy / A.Fy : 0)) / 1000, 'kN', `Tramo corto (el ancho de la platina): no hay pandeo local de la sección · An = ${r1(An)} mm²${nr}`);
+    }
+    const falla = ch.at(-1)?.grupo === 'cont' && ch.at(-1).cap < ch.at(-1).dem;
+    if(falla && !refC && !red) av.push('La diagonal continua no alcanza en la ranura del cruce: active «Platinas de refuerzo en la diagonal continua» (2 platinas soldadas a sus caras sin ranura).');
+    if(refC){
+      add('cont', 'Filetes de cada platina de refuerzo a la diagonal continua (a cada lado de la ranura)', 'F.2.10.2.4 (J2-4)', FdevR, fwR * (2 * L2 + bR), 'kN', `w = ${wR} mm × (2·${L2} + ${bR}) mm`);
+      add('cont', 'Pared de la diagonal continua junto a esos filetes (cortante)', 'F.2.10.4.2 (J4-3, J4-4)', FdevR, vPar * L2, 'kN', `2 planos × ${L2} mm × t ${r2(td)} mm`);
+      req.push([`Platinas de refuerzo de la continua dentro de la parte plana: b ≤ B − 4t = ${r1(Bc - 4 * tC)} mm`, bR <= Bc - 4 * tC + 1e-6, `${bR} mm`]);
+    }
+    req.push(['Filete alrededor de la ranura de la diagonal continua, por las dos caras: la sujeta a la platina y sella el tubo (no lleva la fuerza de la diagonal interrumpida)', true, 'indicar en planos']);
   }
   req.push(['La platina se une a la diagonal continua (pernos o soldadura) solo para mantenerla en su sitio; esa unión no lleva la fuerza de la diagonal interrumpida', true, 'indicar en planos']);
   av.push('Anexo D: con el cruce unido, la longitud de pandeo fuera del plano de cada diagonal puede tomarse como la mitad (del extremo al cruce) si la otra diagonal trabaja en tensión; dentro del plano también es la mitad.');
@@ -1337,7 +1368,7 @@ function calcCartela(c){
     if(Pu > 0 && Pt <= PuO){ const R = calcCartela({ ...c, sismo:'DMO', _dmi:true });
       if(!R.error) R.pasos.unshift(`Sismo DMI: la demanda es la menor entre Ry·Fy·Ag = ${r2(Pt)} kN y Ω0·Pu = ${om}·${r2(Pu)} = ${r2(PuO)} kN → manda Ry·Fy·Ag (se revisa como diagonal que fluye).`);
       return R; }
-    const R = calcCartela({ ...c, sismo:'no', Pu:PuO });
+    const R = calcCartela({ ...c, sismo:'no', Pu:PuO, ...(c.tipo === 'cruce' && String(c.PuC ?? '').trim() !== '' ? { PuC:om * nz(c.PuC) } : {}) });
     if(R.error) return R;
     R.ch.forEach(x => { x.nombre += ' · con Ω0'; });
     R.pasos.unshift(`Sismo DMI (pórtico arriostrado concéntrico con disipación mínima, NSR-10 F.3 / AISC 341 F1.6a): la conexión se diseña con la menor entre Ry·Fy·Ag = ${r3(Ry)}·${A.Fy}·${Math.round(Ag)}/1000 = ${r2(Pt)} kN y Ω0·|Pu| = ${om} × ${r2(Math.abs(Pu))} = ${r2(Math.abs(PuO))} kN → manda Ω0·Pu = ${r2(Math.abs(PuO))} kN${Pu < 0 ? ' a compresión' : ' a tensión'}.`);
@@ -2878,7 +2909,7 @@ const FX = {
   lar:{ bRf:'el ancho de las platinas de refuerzo', LRf:'el largo de las platinas de refuerzo', bp:'el ancho de la placa', bpf:'el ancho de las cubrejuntas de las alas', hpw:'el alto de las cubrejuntas del alma', Lws:'el largo de la soldadura del tubo', Lwg:'el largo de la cartela', LhC:'el largo de la cartela Lh', hhC:'el alto de la cartela hh', Lt:'el traslapo', La:'el largo del angular', W:'el ancho de la platina de rigidez', hs:'el alto de la platina de rigidez', Lh:'el largo de la cartela sobre la viga', Lv:'el alto de la cartela', a:'el desfase del corte', bPl:'el ancho de la platina del cruce', bv:'el ala vertical', bh:'el ala horizontal' },
   ace:{ aceroRf:'las platinas de refuerzo', aceroPl:'la platina', aceroAng:'el angular', aceroG:'la cartela', aceroL:'los angulares', aceroRig:'la platina de rigidez', aceroRigC:'las placas de continuidad', aceroCart:'la cartela' } };
 function fxRelevante(c, k){
-  if(['bRf', 'tRf', 'LRf', 'wRf', 'aceroRf'].includes(k)) return !!c.rRef && c.diag === 'tubo' && (k !== 'LRf' || c[k] !== '');
+  if(['bRf', 'tRf', 'LRf', 'wRf', 'aceroRf'].includes(k)) return (!!c.rRef || !!c.rRefC) && c.diag === 'tubo' && (k !== 'LRf' || c[k] !== '');
   if(c[k] === '' || c[k] == null) return k === 'wAlma' && c.union !== 'cjp' && c.tipo === 'soldada';
   if(['ts', 'W', 'hs', 'wR', 'aceroRig'].includes(k)) return c.tipo === 'asiento' && !!c.rig;
   if(['tsC', 'wsC', 'aceroRigC'].includes(k)) return c.rigCol !== 'no';
@@ -2920,6 +2951,7 @@ function fxOpciones(c){
   if(c.tipo === 'empalme' && !c.interior) o.push({ patch:{ interior:true }, txt:'Agregue cubrejuntas interiores en las alas' });
   if(c.tipo === 'asiento' && !c.rig) o.push({ patch:{ rig:true }, txt:'Agregue una platina de rigidez (pie de amigo) bajo el asiento' });
   if(c.tipo === 'testa' && c.config !== '8ES') o.push({ patch:{ config:'8ES' }, txt:'Pase a la chapa de 8 pernos con rigidizador (8ES)' });
+  if(c.tipo === 'cruce' && c.diag === 'tubo' && !c.rRefC) o.push({ patch:{ rRefC:true }, txt:`Ponga platinas de refuerzo en la diagonal continua: 2 de ${c.bRf || 100} × ${c.tRf || 6.4} mm sobre sus caras sin ranura` });
   if(['cartela', 'esquina', 'cruce'].includes(c.tipo) && c.diag === 'tubo' && !c.rRef) o.push({ patch:{ rRef:true }, txt:`Ponga platinas de refuerzo en la ranura: 2 de ${c.bRf || 100} × ${c.tRf || 6.4} mm sobre las caras sin ranura` });
   if(c.tipo === 'cartela' && (c.diag || 'L') === 'L' && +c.nL < 2) o.push({ patch:{ nL:2 }, txt:'Use dos angulares en vez de uno' });
   return o; }

@@ -168,9 +168,10 @@ function seccionesArr(c){
   } else {
     const i = base.findIndex(([k]) => k === 'cart');
     base.splice(i + 1, 0, ['pl', 'Platina en el cruce', () => `ancho ${c.bPl} mm · libre ${c.LcX} mm · K ${c.KX}${nz(c.nH) ? ` · ${c.nH} agujeros` : ''}`,
-      g3(campo(c, 'bPl', 'Ancho de la platina en el cruce [mm]', { h:'Perpendicular a la diagonal interrumpida, donde pasa sobre la continua' }), campo(c, 'LcX', 'Espacio libre entre los extremos de la diagonal interrumpida [mm]', { h:'Para el pandeo de la platina' }), campo(c, 'KX', 'Factor K', { h:'1.0 si la diagonal continua no la sujeta; 0.65 si la sujeta bien' }),
+      g3(campo(c, 'bPl', 'Ancho de la platina en el cruce [mm]', { h:'Perpendicular a la diagonal interrumpida, donde atraviesa la continua' }), campo(c, 'LcX', 'Espacio libre entre los extremos de la diagonal interrumpida [mm]', { h:'Para el pandeo de la platina' }), campo(c, 'KX', 'Factor K', { h:'1.0 si la diagonal continua no la sujeta; 0.65 si la sujeta bien' }),
         campo(c, 'nH', 'Agujeros en la sección del cruce', { h:'Pernos de la unión a la diagonal continua; 0 si va soldada' }))
-      + '<p class="hint">La platina pasa por encima de la diagonal continua y lleva la fuerza de la diagonal interrumpida de una mitad a la otra. Los pernos y la sección de Whitmore de cada mitad se revisan como en la diagonal a cartela.</p>']);
+      + (['tubo', 'redondo'].includes(c.diag) ? '<h4 class="sub">Diagonal continua (la platina la atraviesa por una ranura en dos paredes)</h4>' + g3(campo(c, 'BtC', c.diag === 'redondo' ? 'Diámetro [mm]' : 'Lado del tubo [mm]', { h:'Vacío = igual a la interrumpida' }), campo(c, 'ttC', 'Espesor t [mm]', { h:'Vacío = igual a la interrumpida' }), campo(c, 'aceroTC', 'Acero', { sel:[['', 'el de la interrumpida'], 'A500 Gr B', 'A500 Gr C', 'A53 Gr B'] })) + (c.diag === 'tubo' ? `<div class="f"><label class="ck"><input type="checkbox" data-k="rRefC" ${c.rRefC ? 'checked' : ''} ${esIng() ? '' : 'disabled'}/> Platinas de refuerzo en la diagonal continua (2, con las medidas de las de la ranura de la interrumpida; el largo a cada lado sale del cálculo)</label></div>` : '') : '')
+      + `<p class="hint">${['tubo', 'redondo'].includes(c.diag) ? 'La platina atraviesa la diagonal continua por una ranura (tg + 3 mm) en dos paredes y se suelda a ella por las dos caras; se revisa la sección neta de la continua en la ranura. La platina' : 'La platina pasa por encima de la diagonal continua y'} lleva la fuerza de la diagonal interrumpida de una mitad a la otra. Los pernos y la sección de Whitmore de cada mitad se revisan como en la diagonal a cartela.</p>`]);
   }
   return base.map(x => x[0] === 'cart' ? [x[0], c.tipo === 'cruce' ? 'Platina (cada mitad de la diagonal)' : 'Cartela', x[2], x[3]] : x);
 }
@@ -671,7 +672,7 @@ function cargasHTML(c){
   if(c.tipo === 'base') return caja('Cargas en la base de la columna', [f('P', 'P [kN]', '+ compresión'), f('Vx', 'Vx [kN]', 'sentido N'), f('Vy', 'Vy [kN]', 'sentido B'), f('T', 'T [kN·m]', 'torsión'), f('Mx', 'Mx [kN·m]', 'flexión en el sentido N'), f('My', 'My [kN·m]', 'flexión en el sentido B')], 'Resultantes mayoradas · vacío = 0', false);
   if(c.tipo === 'grupo') return caja('Cargas sobre el grupo de pernos', [f('Pu', 'Pu en el plano [kN]'), f('e', 'Excentricidad e [mm]', 'al centro del grupo'), f('ang', 'Ángulo [°]', '0° = vertical'),
     f('Nt', 'N normal a la chapa [kN]', '+ tensión en los pernos'), f('Mx', 'Mx fuera del plano [kN·m]', 'eje horizontal'), f('My', 'My fuera del plano [kN·m]', 'eje vertical')], 'Resultantes mayoradas · vacío = 0', false);
-  if(c.tipo === 'esquina' || c.tipo === 'cruce') return caja(c.tipo === 'cruce' ? 'Carga en la diagonal interrumpida' : 'Carga en la diagonal', [f('Pu', 'Pu axial [kN]', '+ tensión · − compresión')], 'Fuerza mayorada de la diagonal', false);
+  if(c.tipo === 'esquina' || c.tipo === 'cruce') return caja(c.tipo === 'cruce' ? 'Cargas en las diagonales del cruce' : 'Carga en la diagonal', c.tipo === 'cruce' ? [f('Pu', 'Pu diagonal interrumpida [kN]', '+ tensión · − compresión'), f('PuC', 'Pu diagonal continua [kN]', 'vacío = la misma · con sismo DMO/DES se usa Ry·Fy·Ag')] : [f('Pu', 'Pu axial [kN]', '+ tensión · − compresión')], 'Fuerzas mayoradas', false);
   const k2 = c.tipo === 'cartela' ? 'V2' : 'Vu', kP = c.tipo === 'cartela' ? 'Pu' : 'P', k3 = ['testa', 'ras', 'empalme', 'soldada', 'empZ', 'empCol'].includes(c.tipo) ? 'Mu' : 'M3';
   return caja(c.tipo === 'cartela' ? 'Cargas en el extremo de la diagonal' : c.tipo === 'empCol' ? 'Cargas en la columna en el empalme' : 'Cargas en el extremo de la viga', [f(kP, 'P axial [kN]', 'a lo largo del eje 1'), f(k2, 'V2 [kN]', 'dirección 2 (alma)'), f('V3', 'V3 [kN]', 'dirección 3 (alas)'),
     f('T', 'T torsión [kN·m]', 'alrededor del eje 1'), f('M2', 'M2 [kN·m]', 'alrededor de 2 · eje débil'), f(k3, 'M3 [kN·m]', 'alrededor de 3 · eje fuerte')], nota);
@@ -688,7 +689,7 @@ function formHTML(c){
       <button type="button" class="sec-hd" aria-expanded="${ab.includes(k)}"><i>${i + 1}</i><b>${t}</b><small data-res="${k}">${esc(res())}</small><span class="car" aria-hidden="true">▾</span></button>
       <div class="sec-bd">${body}</div></section>`).join('');
 }
-const GRUPOS = { anillo:'Diafragma exterior (anillo)', pernos:'Pernos', chapa:'Chapa', angulares:'Angulares', angular:'Angular de asiento', rigidizador:'Platina de rigidez', alas:'Empalme de las alas', almaPl:'Empalme del alma', alma:'Alma', diagonal:'Diagonal', cartela:'Cartela', concreto:'Concreto', anclajes:'Anclajes', placa:'Placa', soldadura:'Soldadura', soporte:'Soporte', viga:'Viga', columna:'Columna', panel:'Zona de panel', placas:'Placas de continuidad', cortante:'Transmisión del cortante', scwb:'Columna fuerte – viga débil' };
+const GRUPOS = { cont:'Diagonal continua (ranura del cruce)', anillo:'Diafragma exterior (anillo)', pernos:'Pernos', chapa:'Chapa', angulares:'Angulares', angular:'Angular de asiento', rigidizador:'Platina de rigidez', alas:'Empalme de las alas', almaPl:'Empalme del alma', alma:'Alma', diagonal:'Diagonal', cartela:'Cartela', concreto:'Concreto', anclajes:'Anclajes', placa:'Placa', soldadura:'Soldadura', soporte:'Soporte', viga:'Viga', columna:'Columna', panel:'Zona de panel', placas:'Placas de continuidad', cortante:'Transmisión del cortante', scwb:'Columna fuerte – viga débil' };
 // «Qué cambiar» bajo un chequeo que no cumple (opción A de Amo, 25-nov; por ahora en la placa base)
 function fixRow(f){
   const res = !f.patch || f.ratio === undefined ? '' : f.ratio == null ? ' → este chequeo deja de aplicar' : ` → relación ${f2(f.ratio, 2)}`;
@@ -930,7 +931,7 @@ function dibCruce(c, r){
     if(tub) h += `<line x1="${X(sg * LcX / 2)}" y1="${Y(B / 2)}" x2="${X(sg * (LcX / 2 + l))}" y2="${Y(B / 2)}" stroke="#ea580c" stroke-width="3"/>`; }
   h += cotaH(Y(-bPl / 2) + 16, X(-LcX / 2), X(LcX / 2), `libre ${LcX}`) + cotaV(X(-Lp / 2) - 8, Y(bPl / 2), Y(-bPl / 2), `${bPl}`)
     + `<text x="${X(150)}" y="${Y(150) - 6}" class="lbl">diagonal continua</text><text x="${X(-Lp / 2 - 120)}" y="${Y(0) - 12}" class="lbl">diagonal interrumpida</text>`;
-  return svgW(X(Lp / 2 + 130) + 10, Y(-bPl / 2) + 40, h, 'Cruce de diagonales en X', `Platina ${bPl} × ${c.tg} mm sobre la diagonal continua · la fuerza (${f2(+c.Pu, 1)} kN) pasa de una mitad a la otra por la platina`);
+  return svgW(X(Lp / 2 + 130) + 10, Y(-bPl / 2) + 40, h, 'Cruce de diagonales en X', `Platina ${bPl} × ${c.tg} mm ${tub ? 'que atraviesa la diagonal continua por una ranura (soldada a ella por las dos caras)' : 'sobre la diagonal continua'} · la fuerza (${f2(+c.Pu, 1)} kN) pasa de una mitad a la otra por la platina`);
 }
 function dibBase(c, r){
   const cl = r.geo.cl, N = +c.N, B = +c.B, Lp = +c.Lp, Wp = +c.Wp, S1 = +c.S1, S2 = +c.S2, nB = +c.nB, R = r.geo.R || {};
