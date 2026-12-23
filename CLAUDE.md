@@ -329,7 +329,7 @@ que revisa que el ZIP contenga ese id (si no, dice de qué consecutivo es) y lla
 
 ## Pendientes (anotados con Amo el 21-nov para retomar)
 Módulo metálico:
-1. Prueba de punta a punta con un proyecto real de Amo (modelo, Anexo D, Anexo E con resortes y columna fuerte – viga débil, memoria general, PDF final, guardar en el NAS).
+1. (Hecho 23-dic, Amo lo probó con un proyecto real) Prueba de punta a punta con un proyecto real de Amo (modelo, Anexo D, Anexo E con resortes y columna fuerte – viga débil, memoria general, PDF final, guardar en el NAS).
 2. (Hecho 24-nov) Yc de la columna en la chapa a ras con las Tablas 3-1 y 3-4 de Eatherton y Murray.
 3. (Hecho 22-nov) Columna fuerte – viga débil con cortante de gravedad y Ω0.
 4. (Hecho 22-nov) Chapa de aleta revisada con Amo.
