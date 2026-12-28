@@ -128,6 +128,51 @@ function svgPlantaP(P, G, malas = new Set()){
     if(malas.has(n.id)) h += `<circle cx="${px(n.x)}" cy="${py(n.y)}" r="15" fill="none" stroke="#dc2626" stroke-width="2.5" pointer-events="none"/>`; }
   return `<svg class="pan-pl" viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Planta por ejes de la estructura">${h}</svg>`;
 }
+/* Pendiente (28-dic, pedido de Amo): normalmente en el sentido de los rieles, pero se puede escoger X o Y.
+   `sentP` '' (rieles) | 'X' | 'Y'; `subeA` 'fin' (sube hacia el último eje) | 'ini'; `thC` pendiente de la lámina existente
+   (vacío = igual a la de los paneles → todas las columnas de la misma altura). h = altura de la columna más corta. */
+function pendP(P, G){
+  const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+  const dir = P.sentP === 'X' || P.sentP === 'Y' ? P.sentP : (P.dirRiel !== 'Y' ? 'X' : 'Y');
+  const th = num(P.th) || 0, thC = isFinite(num(P.thC)) ? num(P.thC) : th, h = Math.max(num(P.h) || 0.6, 0.3);
+  const ejes = dir === 'X' ? G.X : G.Y, L = ejes[ejes.length - 1], fin = P.subeA !== 'ini';
+  const d = Math.tan(th * Math.PI / 180) - Math.tan(thC * Math.PI / 180), s = c => fin ? c : L - c;
+  const m = Math.min(0, L * d);                                             // si la lámina sube más que los paneles, el lado corto es el alto
+  const alt = c => h + s(c) * d - m, alts = ejes.map(alt);
+  const nom = j => dir === 'X' ? String(j + 1) : letraEje(j);
+  return { dir, th, thC, h, L, fin, d, ejes, alt, alts, hMin:Math.min(...alts), hMax:Math.max(...alts), nom, altNudo:n => alt(dir === 'X' ? n.x : n.y),
+    ejeAlto:fin ? nom(ejes.length - 1) : nom(0), ejeBajo:fin ? nom(0) : nom(ejes.length - 1) };
+}
+function svgCorteP(P, G){
+  const pd = pendP(P, G), tg = x => Math.tan(x * Math.PI / 180);
+  const W = 680, mx = 50, mxR = 90, k = Math.min((W - mx - mxR) / pd.L, 90);
+  const s = c => pd.fin ? c : pd.L - c, X = c => mx + c * k, zR = c => s(c) * tg(pd.thC) - Math.min(0, pd.L * tg(pd.thC));
+  const zTop = Math.max(...[0, pd.L].map(c => zR(c) + pd.alt(c))) + 0.12;
+  const H = Math.round(zTop * k + 100), y0 = H - 50;
+  const yR = c => y0 - zR(c) * k;                                                      // lámina
+  const yT = c => yR(c) - pd.alt(c) * k;                                               // parte de arriba de la estructura
+  const c0 = 0, c1 = pd.L, ext = 0.35;
+  let h = `<defs><marker id="pArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker></defs>`;
+  // lámina existente
+  h += `<line x1="${X(c0) - 20}" y1="${yR(c0) + (pd.fin ? 1 : -1) * 20 * tg(pd.thC)}" x2="${X(c1) + 20}" y2="${yR(c1) - (pd.fin ? 1 : -1) * 20 * tg(pd.thC)}" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/>`;
+  // viga superior y paneles
+  h += `<line x1="${X(c0)}" y1="${yT(c0)}" x2="${X(c1)}" y2="${yT(c1)}" stroke="#1f3a60" stroke-width="4"/>`;
+  const dyP = 0.12 * k, sl = (yT(c1) - yT(c0)) / (X(c1) - X(c0)), xa = X(c0) - ext * k, xb = X(c1) + ext * k;
+  h += `<line x1="${xa}" y1="${yT(c0) - dyP + sl * (xa - X(c0))}" x2="${xb}" y2="${yT(c0) - dyP + sl * (xb - X(c0))}" stroke="#1e3a8a" stroke-width="6" opacity=".55"/>`;
+  // columnas con su altura
+  pd.ejes.forEach((c, j) => {
+    h += `<line x1="${X(c)}" y1="${yR(c)}" x2="${X(c)}" y2="${yT(c)}" stroke="#1f3a60" stroke-width="3"/><rect x="${X(c) - 7}" y="${yR(c) - 2}" width="14" height="4" fill="#1f3a60"/>`;
+    h += `<text x="${X(c) + 5}" y="${(yR(c) + yT(c)) / 2 + 4}" font-size="11.5" font-weight="600" fill="#1f3a60">${pd.alt(c).toFixed(2)}</text>`;
+    h += `<text x="${X(c)}" y="${y0 + 32}" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">${pd.nom(j)}</text><line x1="${X(c)}" y1="${y0 + 8}" x2="${X(c)}" y2="${y0 + 18}" stroke="#64748b"/>`;
+    if(j) { const a = pd.ejes[j - 1]; h += `<text x="${(X(a) + X(c)) / 2}" y="${y0 + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">${(c - a).toFixed(2)}</text>`; }
+  });
+  h += `<line x1="${X(c0)}" y1="${y0 + 13}" x2="${X(c1)}" y2="${y0 + 13}" stroke="#94a3b8"/>`;
+  // flecha «sube»
+  const ya = Math.min(yT(c0), yT(c1)) - dyP - 26, xs = pd.fin ? [X(c0) + 20, X(c1) - 20] : [X(c1) - 20, X(c0) + 20];
+  h += `<line x1="${xs[0]}" y1="${ya}" x2="${xs[1]}" y2="${ya}" stroke="#b45309" stroke-width="2" marker-end="url(#pArr)"/><text x="${(xs[0] + xs[1]) / 2}" y="${ya - 6}" text-anchor="middle" font-size="12" font-weight="600" fill="#b45309">Sube hacia el eje ${pd.ejeAlto} · paneles ${pd.th}°</text>`;
+  h += `<text x="${X(pd.fin ? c1 : c0) + (pd.fin ? 24 : -24)}" y="${yR(pd.fin ? c1 : c0) + 4}" text-anchor="${pd.fin ? 'start' : 'end'}" font-size="11" fill="#64748b">Lámina ${pd.thC}°</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Corte en el sentido de la pendiente">${h}</svg>`;
+}
 function panePaneles(){
   const P = datosP(), G = plantaP(P), ro = esIng() ? '' : 'disabled', bib = S.cfg.biblioteca || {};
   const inp = (k, l, o = {}) => `<div class="f"><label>${l}</label><input data-pk="${k}" ${o.n ? 'inputmode="decimal"' : ''} value="${esc(P[k] ?? '')}" placeholder="${esc(o.ph || '')}" ${ro}/>${o.h ? `<div class="hint">${o.h}</div>` : ''}</div>`;
@@ -143,9 +188,18 @@ function panePaneles(){
     <div class="fg g4">
       ${sel('V', 'Velocidad básica del viento', AnexoA.VELOCIDADES.map(v => [v, `${v} m/s (${Math.round(v * 3.6 / 10) * 10} km/h)`]), { h:'NSR-10 Figura B.6.4-1, según el municipio' })}
       ${inp('He', 'Altura de la cubierta existente (m)', { n:1, h:'Sobre el terreno, en el punto más alto' })}
-      ${inp('h', 'Altura de las columnas (m)', { n:1, h:'Sobre la lámina: 0.3 a 1.2 m' })}
+      ${inp('h', 'Altura de la columna más corta (m)', { n:1, h:'Sobre la lámina, en el lado bajo: 0.3 a 1.2 m' })}
       ${inp('th', 'Pendiente de los paneles (°)', { n:1 })}
-    </div></div>
+    </div>
+    <h4 class="sub">Pendiente</h4>
+    <div class="fg g3">
+      ${sel('sentP', 'Sentido de la pendiente', [['', `En el sentido de los rieles (${P.dirRiel !== 'Y' ? 'X' : 'Y'})`], ['X', 'Dirección X (ejes 1, 2, 3…)'], ['Y', 'Dirección Y (ejes A, B, C…)']])}
+      ${G.ok ? (() => { const pd = pendP(P, G), u = pd.nom(pd.ejes.length - 1), p0 = pd.nom(0); return sel('subeA', 'Los paneles suben hacia', [['fin', `El eje ${u}`], ['ini', `El eje ${p0}`]]); })() : '<div></div>'}
+      ${inp('thC', 'Pendiente de la lámina existente (°)', { n:1, ph:String(P.th ?? ''), h:'Vacío = igual a la de los paneles: todas las columnas iguales' })}
+    </div>
+    ${G.ok ? (() => { const pd = pendP(P, G); return `<div class="pan-corte">${svgCorteP(P, G)}</div>
+      <div class="hint">Corte típico en el sentido de la pendiente (dirección ${pd.dir}). Alturas de las columnas sobre la lámina, en metros: de ${pd.hMin.toFixed(2)} m a ${pd.hMax.toFixed(2)} m.${Math.abs(pd.th - pd.thC) > 0.01 ? ` La estructura ${pd.th > pd.thC ? 'agrega' : 'quita'} ${Math.abs(pd.th - pd.thC).toFixed(1)}° a la pendiente de la lámina.` : ''}</div>${pd.hMax > 1.2 ? `<div class="aviso">La columna más alta mide ${pd.hMax.toFixed(2)} m sobre la lámina (más de 1.2 m): revise si conviene repartir la diferencia o cambiar el sentido.</div>` : ''}`; })() : ''}
+  </div>
 
   <div class="card"><div class="ct">② Medidas de la estructura</div>
     <div class="fg g2">
@@ -197,7 +251,7 @@ function panePaneles(){
   ${resultadosPHTML(P, Rz)}`);
   const pn = $('#pane');
   $$('[data-pk]', pn).forEach(el => el.onchange = el.oninput = e => {
-    const k = el.dataset.pk, v = el.value; P[k] = ['V', 'h', 'He', 'th', 'lConf', 'MnAm', 'tCanal'].includes(k) ? (parseFloat(String(v).replace(',', '.')) || v) : v;
+    const k = el.dataset.pk, v = el.value; P[k] = ['V', 'h', 'He', 'th', 'thC', 'lConf', 'MnAm', 'tCanal'].includes(k) ? (parseFloat(String(v).replace(',', '.')) || v) : v;
     guardarMemoria(); if(e.type === 'change' || ['sepX', 'sepY'].includes(k)) redibujarP(k);
   });
   if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
@@ -251,12 +305,13 @@ function calcP(P, G){
   if(!G.ok) return null;
   const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : NaN; };
   const V = num(P.V) || 28, h = Math.max(num(P.h) || 0.6, 0.3), He = num(P.He) || 6, th = num(P.th) || 0, enX = P.dirRiel !== 'Y';
-  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1], Lu = enX ? Lx : Ly, Lv = enX ? Ly : Lx;
+  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1], pd = pendP(P, G), Ls = pd.dir === 'X' ? Lx : Ly, Lo = pd.dir === 'X' ? Ly : Lx;
+  const aCorr = pd.dir === (enX ? 'X' : 'Y') ? th : 0, aPort = th - aCorr;   // correas ⊥ pendiente → llevan la componente de la pendiente
   const sMax = G.sMax, rad = th * Math.PI / 180;
   // R para Correas.revisar: viento de cubierta libre (CyR, zona 3). AnexoA mide la pendiente sobre W → Hr con W.
   const Rbase = otrasKg => { const R = Correas.defaults(); R.cub = { perfil:'otra', calibre:26, wManual:'' }; R.paneles = true;
     R.panel = { ...P.panel }; R.riel = { ...P.riel }; R.nRieles = 2; R.Lr = LR_P; R.otras = otrasKg;
-    R.viento = { ...R.viento, tipoEd:'libre', V, L:Lu, W:Lv, He:He + h, Hr:He + h + Lv * Math.tan(rad), rug:'B', zona:'3' }; return R; };
+    R.viento = { ...R.viento, tipoEd:'libre', V, L:Ls, W:Lo, He:He + pd.hMin, Hr:He + pd.hMin + Ls * Math.tan(rad), rug:'B', zona:'3' }; return R; };
   const ctx = R => ({ area:Correas.cargasArea(R, AnexoA, S.cfg?.biblioteca), AnexoA, g:Correas.geomViento(R.viento) });
   const CAT = CAT_P();
   const mejor = (R, base) => { for(const x of CAT){ const r = Correas.revisar(R, { ...Correas.nuevaCorrea('met', 1), sec:'HSS', acero:'A500B', apoyo:'simple', ...base, H:x.H, B:x.B, tH:x.t }, ctx(R));
@@ -267,7 +322,7 @@ function calcP(P, G){
     corr.push({ L, s:a / n, nInt:n - 1, a }); }
   if(!corr.length) return null;
   const Lc = Math.max(...corr.map(c => c.L)), sc = Math.max(...corr.map(c => c.s));
-  const R0 = Rbase(0), cr = mejor(R0, { s:sc, L:Lc, alfa:th });
+  const R0 = Rbase(0), cr = mejor(R0, { s:sc, L:Lc, alfa:aCorr });
   const kgCorr = cr ? cr.kg : 0, otras = kgCorr / sc;                    // peso de las correas repartido por m²
   // ── tramos de viga entre nudos con columna (por eje); portantes = perpendiculares a las correas
   const conCol = new Set(G.nudos.filter(n => n.t !== 'sin').map(n => n.id)), idN = (i, j) => `${letraEje(j)}-${i + 1}`;
@@ -287,8 +342,8 @@ function calcP(P, G){
   const dirPort = enX ? 'X' : 'Y';                                       // correas en Y cuando los rieles van en X → las portantes van en X
   const port = tramos.filter(t => t.dir === dirPort), bord = tramos.filter(t => t.dir !== dirPort);
   const Rv = Rbase(otras);
-  const vp = port.length ? mejor(Rv, { s:Math.max(...port.map(t => t.trib)), L:Math.max(...port.map(t => t.L)), alfa:0 }) : null;
-  const vb = bord.length ? mejor(Rv, { s:sMax, L:Math.max(...bord.map(t => t.L)), alfa:th }) : null;
+  const vp = port.length ? mejor(Rv, { s:Math.max(...port.map(t => t.trib)), L:Math.max(...port.map(t => t.L)), alfa:aPort }) : null;
+  const vb = bord.length ? mejor(Rv, { s:sMax, L:Math.max(...bord.map(t => t.L)), alfa:aCorr }) : null;
   // ── reacciones en las columnas (tramos simplemente apoyados): D, Lr y viento por metro de viga
   const area = Correas.cargasArea(Rv, AnexoA, S.cfg?.biblioteca), qD = area.qD;          // kN/m² (paneles + rieles + correas)
   const wv = vp?.r?.q?.w, pP = wv?.ok ? wv.dPres : 0.4, pS = wv?.ok ? wv.dSucc : 0.4;
@@ -298,24 +353,24 @@ function calcP(P, G){
   port.forEach(t => sumar(t, vp?.kg || 0, t.trib)); bord.forEach(t => sumar(t, vb?.kg || 0, 0));   // el área ya entra completa por las portantes; las de borde solo suman su peso
   // ── columnas
   const Fy = 317, E = 200000, bMin = Math.max(75, vp?.B || 0, vb?.B || 0);
-  const colDe = (Pu, Mu) => { for(const [b, t] of COL_P){ if(b < bMin) continue; const Pp = Correas.propsHSS(b, b, t), r = Math.sqrt(Pp.Ix / Pp.A), lam = 2.1 * h * 1000 / r, Fe = Math.PI ** 2 * E / lam ** 2,
+  const hMax = pd.hMax, colDe = (Pu, Mu) => { for(const [b, t] of COL_P){ if(b < bMin) continue; const Pp = Correas.propsHSS(b, b, t), r = Math.sqrt(Pp.Ix / Pp.A), lam = 2.1 * hMax * 1000 / r, Fe = Math.PI ** 2 * E / lam ** 2,
       Fcr = Fy / Fe <= 2.25 ? 0.658 ** (Fy / Fe) * Fy : 0.877 * Fe, phiPn = 0.9 * Fcr * Pp.A / 1000, phiMn = 0.9 * Correas.MnHSS(Pp.B, Pp.H, Pp.t, Pp.Ix, Pp.Zx, Fy).Mn / 1e6, pr = Pu / phiPn,
       q = pr >= 0.2 ? pr + 8 / 9 * Mu / phiMn : pr / 2 + Mu / phiMn; if(q <= 1) return { b, t, kg:Pp.kgm, q }; } return null; };
   const cols = G.nudos.filter(n => n.t !== 'sin').map(n => { const r = reac[n.id];
     const Pu = Math.max(1.4 * r.D, 1.2 * r.D + 1.6 * r.Lr + 0.8 * r.Wp, 1.2 * r.D + 1.6 * r.Wp + 0.5 * r.Lr), Tu = 1.6 * r.Ws - 0.9 * r.D;
-    const H = Math.max(1.6 * Math.max(r.Wp, r.Ws) * Math.sin(rad), CS_P * r.D), Mu = H * h;
+    const hc = pd.altNudo(n), H = Math.max(1.6 * Math.max(r.Wp, r.Ws) * Math.sin(rad), CS_P * r.D), Mu = H * hc;
     let cap = null, Mam = null, ok = true, nota = '';
     if(n.t === 'amarre'){ cap = CAP_D1; const Lcf = num(P.lConf) || 3.0, Mn = num(P.MnAm) || 7.5; Mam = Math.max(Tu, 0) * Lcf / 4;
       ok = Tu <= cap && Mam <= Mn; nota = ok ? '' : (Tu > cap ? 'El anclaje no alcanza: acerque las columnas (menos área por columna)' : 'La viga de amarre no aguanta el jalón en la mitad del tramo: acerque la columna a una de confinamiento o ponga columnas más seguidas'); }
     else if(n.t === 'canal'){ cap = CAP_D2; const tc = num(P.tCanal) || 10; ok = Tu <= cap && tc >= 10; nota = ok ? '' : (tc < 10 ? 'Fondo de la canal menor de 10 cm: el anclaje no tiene profundidad suficiente' : 'El anclaje no alcanza: acerque las columnas'); }
     else { ok = false; nota = 'Muro sin viga de amarre: no hay detalle tipo'; }
-    return { ...n, ...r, Pu, Tu, H, Mu, cap, Mam, ok, nota }; });
+    return { ...n, ...r, hc, Pu, Tu, H, Mu, cap, Mam, ok, nota }; });
   const Pmax = Math.max(...cols.map(c => c.Pu)), Mmax = Math.max(...cols.map(c => c.Mu));
   const col = colDe(Pmax, Mmax);
   // ── kilos de acero
   const mCorr = corr.reduce((a, c) => a + c.L * c.nInt, 0), mPort = port.reduce((a, t) => a + t.L, 0), mBord = bord.reduce((a, t) => a + t.L, 0);
-  const kg = (cr ? cr.kg * mCorr : 0) + (vp ? vp.kg * mPort : 0) + (vb ? vb.kg * mBord : 0) + (col ? col.kg * (h + 0.1) * cols.length : 0);
-  return { cr, Lc, sc, vp, vb, port, bord, col, cols, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h,
+  const kg = (cr ? cr.kg * mCorr : 0) + (vp ? vp.kg * mPort : 0) + (vb ? vb.kg * mBord : 0) + (col ? col.kg * cols.reduce((a, c) => a + c.hc + 0.1, 0) : 0);
+  return { cr, Lc, sc, vp, vb, port, bord, col, cols, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h, hMin:pd.hMin, hMax:pd.hMax,
     LvMax:{ p:port.length ? Math.max(...port.map(t => t.L)) : 0, b:bord.length ? Math.max(...bord.map(t => t.L)) : 0 } };
 }
 function resultadosPHTML(P, Rz){
@@ -329,15 +384,15 @@ function resultadosPHTML(P, Rz){
       ${fila('Correas', Rz.cr, Rz.Lc, `${f(Rz.sc)} m`, Rz.cr?.r?.max)}
       ${fila('Vigas portantes (reciben las correas)', Rz.vp, Rz.LvMax.p, Rz.port.length ? `${f(Math.max(...Rz.port.map(t => t.trib)))} m` : '—', Rz.vp?.r?.max)}
       ${fila('Vigas de borde (paralelas a las correas)', Rz.vb, Rz.LvMax.b, '—', Rz.vb?.r?.max)}
-      <tr><td>Columnas (${Rz.cols.length})</td><td><b>${Rz.col ? `${Rz.col.b}×${Rz.col.b}×${Rz.col.t}` : '<span class="estado no">No cumple ninguna</span>'}</b></td><td class="n">h = ${f(Rz.h)} m</td><td class="n">—</td><td class="n">${Rz.col ? f(Rz.col.q) : '—'}</td><td class="n">${Rz.col ? f(Rz.col.kg) : '—'}</td></tr>
+      <tr><td>Columnas (${Rz.cols.length})</td><td><b>${Rz.col ? `${Rz.col.b}×${Rz.col.b}×${Rz.col.t}` : '<span class="estado no">No cumple ninguna</span>'}</b></td><td class="n">h = ${Math.abs(Rz.hMax - Rz.hMin) < 0.005 ? f(Rz.h) : `${f(Rz.hMin)} a ${f(Rz.hMax)}`} m</td><td class="n">—</td><td class="n">${Rz.col ? f(Rz.col.q) : '—'}</td><td class="n">${Rz.col ? f(Rz.col.kg) : '—'}</td></tr>
     </tbody></table></div>
     <div class="hint">Cargas: paneles, rieles y correas ${f(Rz.qD)} kN/m² · viva de mantenimiento ${f(LR_P)} kN/m² · viento de diseño ${f(Rz.pP)} kN/m² de presión y ${f(Rz.pS)} kN/m² de succión (NSR-10 B.6.5, zona de borde). Columnas: pórtico de base articulada con la unión superior soldada; momento = H·h. La columna es como mínimo tan ancha como la viga que recibe.</div>
     <div class="pan-res" style="margin-top:10px">
       <div><span>Acero de la estructura</span><b>${f(Rz.kg, 0)} kg</b><small>${f(Rz.kgm2, 1)} kg por m² de planta</small></div>
       <div><span>Correas</span><b>${f(Rz.mCorr, 1)} m</b></div><div><span>Vigas</span><b>${f(Rz.mPort + Rz.mBord, 1)} m</b></div><div><span>Columnas</span><b>${Rz.cols.length}</b></div></div>
     <h4 class="sub">Columnas y sus apoyos</h4>
-    <div class="tw"><table class="t"><thead><tr><th>Columna</th><th>Apoyo</th><th class="n">Pu (kN)</th><th class="n">Jalón Tu (kN)</th><th class="n">Anclaje (kN)</th><th class="n">Viga de amarre M / φMn</th><th>Resultado</th></tr></thead><tbody>
-      ${Rz.cols.map(c => `<tr><td>${c.id}</td><td>${APOYOS_P[c.t].n}${APOYOS_P[c.t].det !== '—' ? ` (${APOYOS_P[c.t].det})` : ''}</td><td class="n">${f(c.Pu, 1)}</td><td class="n">${f(Math.max(c.Tu, 0), 1)}</td><td class="n">${c.cap ? f(c.cap, 1) : '—'}</td>
+    <div class="tw"><table class="t"><thead><tr><th>Columna</th><th>Apoyo</th><th class="n">Altura (m)</th><th class="n">Pu (kN)</th><th class="n">Jalón Tu (kN)</th><th class="n">Anclaje (kN)</th><th class="n">Viga de amarre M / φMn</th><th>Resultado</th></tr></thead><tbody>
+      ${Rz.cols.map(c => `<tr><td>${c.id}</td><td>${APOYOS_P[c.t].n}${APOYOS_P[c.t].det !== '—' ? ` (${APOYOS_P[c.t].det})` : ''}</td><td class="n">${f(c.hc)}</td><td class="n">${f(c.Pu, 1)}</td><td class="n">${f(Math.max(c.Tu, 0), 1)}</td><td class="n">${c.cap ? f(c.cap, 1) : '—'}</td>
         <td class="n">${c.Mam != null ? `${f(c.Mam, 1)} / ${f(Correas.num(P.MnAm, 7.5), 1)}` : '—'}</td><td>${c.ok ? '<span class="estado ok">Cumple</span>' : `<span class="estado no">No cumple</span><div class="hint">${esc(c.nota)}</div>`}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="hint">Anclajes: D1 = 2 anclajes químicos de 5/8" a 125 mm en la viga de amarre · D2 = 2 de 1/2" a 65 mm en el fondo de la canal (concreto de 21 MPa fisurado). La viga de amarre se revisa con el jalón en la mitad del tramo entre columnas de confinamiento: M = Tu·Lc/4.</div>

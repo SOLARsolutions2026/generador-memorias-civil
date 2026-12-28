@@ -919,3 +919,4 @@ th.n{text-align:right}
 .pan-res div{background:#f3f4f6;border-radius:8px;padding:8px 12px}.pan-res span{font-size:12px;color:#555;display:block}.pan-res b{font-size:20px}.pan-res small{display:block;font-size:11px;color:#666}
 .pan-ap{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:4px 0 8px}
 .aviso{border-left:3px solid #d97706;background:#fffbeb;padding:8px 12px;margin:8px 0;font-size:13px}.aviso.err{border-left-color:#dc2626;background:#fef2f2}
+.pan-corte{margin:10px 0 4px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;padding:6px}
