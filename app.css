@@ -926,3 +926,11 @@ th.n{text-align:right}
 .pan-ht input{width:64px;text-align:center;padding:4px 6px}
 .pan-ht input.man{border-color:#7c3aed;color:#7c3aed;font-weight:600;background:#f5f3ff}
 .pan-ht .pan-h0{color:#cbd5e1}
+/* Memoria de la estructura para paneles (28-dic) */
+.pn-print .pn-fig{text-align:center;break-inside:avoid}.pn-print .pn-fig svg{max-width:100%;height:auto;max-height:4.2in}
+.pn-print .pn-tcap{font-size:8.5pt;color:#555;text-align:center;margin:2px 0 10px}
+.pn-det{--bg:#fff;--ink:#111;--mut:#555;--ac:#ff4a1c;--st:#dfe9f5;--stl:#1b4f8a;--co:#d9d6d0;--ln:#111;--wd:#e07a10;--bd:#ddd}
+.pn-det svg text{font:10px sans-serif;fill:#111}.pn-det svg .t2{font-weight:600}
+.pn-det .pn-d{break-inside:avoid;margin-bottom:10px}.pn-det .pn-dfig{display:grid;grid-template-columns:repeat(auto-fit,minmax(2.4in,1fr));gap:8px}
+.pn-det .pn-dfig svg{width:100%;height:auto;max-height:2.7in}.pn-det .pn-cap{font-size:8pt;color:#555;text-align:center}
+.pn-det ul{margin:4px 0 0;padding-left:16px;font-size:9.5pt}

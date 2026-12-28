@@ -276,7 +276,7 @@ function panePaneles(){
       </div>` : ''}
   </div>
   ${resultadosPHTML(P, Rz)}
-  ${(() => { let Dz = null; try{ Dz = despieceP(P, G, Rz); }catch(e){ console.error(e); } return despiecePHTML(P, Dz) + costoPHTML(P, Dz, G, ro); })()}`);
+  ${(() => { let Dz = null; try{ Dz = despieceP(P, G, Rz); }catch(e){ console.error(e); } return despiecePHTML(P, Dz) + costoPHTML(P, Dz, G, ro) + memoriaCardP(P, G, Rz, ro); })()}`);
   const pn = $('#pane');
   $$('[data-pk]', pn).forEach(el => el.onchange = el.oninput = e => {
     const k = el.dataset.pk, v = el.value; P[k] = ['V', 'h', 'He', 'th', 'thC', 'lConf', 'MnAm', 'tCanal'].includes(k) ? (parseFloat(String(v).replace(',', '.')) || v) : v;
@@ -289,6 +289,8 @@ function panePaneles(){
     if(k === 'tubo'){ P.precios.tubo = P.precios.tubo || {}; P.precios.tubo[el.dataset.pps] = v; } else P.precios[k] = v; guardarMemoria(); setTimeout(redibujarP, 0); });
   if($('#pPrecDef')) $('#pPrecDef').onclick = async () => { const b = S.cfg.biblioteca = S.cfg.biblioteca || {}; b.preciosP = precioP(P);
     try{ if(typeof guardarBiblioteca === 'function') await guardarBiblioteca(); toast('Precios guardados como precios por defecto.'); }catch(e){ toast('No se pudieron guardar los precios.'); } };
+  if($('#pImprimir')) $('#pImprimir').onclick = () => imprimirPaneles();
+  if($('#pMemCosto')) $('#pMemCosto').onchange = e => { P.memCosto = e.target.checked; guardarMemoria(); };
   if($('#pCorte')) $('#pCorte').onchange = e => { P.corteEje = e.target.value; guardarMemoria(); panePaneles(); };
   $$('[data-ph]', pn).forEach(el => el.onchange = () => { P.hMan = P.hMan || {}; const v = parseFloat(String(el.value).replace(',', '.'));
     if(v > 0) P.hMan[el.dataset.ph] = v; else delete P.hMan[el.dataset.ph]; P.altAbierta = true; guardarMemoria(); setTimeout(redibujarP, 0); });
@@ -395,7 +397,7 @@ function calcP(P, G){
   const Fy = 317, E = 200000, bMin = Math.max(75, vp?.B || 0, vb?.B || 0);
   const hMax = pd.hMax, colDe = (Pu, Mu) => { for(const [b, t] of COL_P){ if(b < bMin) continue; const Pp = Correas.propsHSS(b, b, t), r = Math.sqrt(Pp.Ix / Pp.A), lam = 2.1 * hMax * 1000 / r, Fe = Math.PI ** 2 * E / lam ** 2,
       Fcr = Fy / Fe <= 2.25 ? 0.658 ** (Fy / Fe) * Fy : 0.877 * Fe, phiPn = 0.9 * Fcr * Pp.A / 1000, phiMn = 0.9 * Correas.MnHSS(Pp.B, Pp.H, Pp.t, Pp.Ix, Pp.Zx, Fy).Mn / 1e6, pr = Pu / phiPn,
-      q = pr >= 0.2 ? pr + 8 / 9 * Mu / phiMn : pr / 2 + Mu / phiMn; if(q <= 1) return { b, t, kg:Pp.kgm, q }; } return null; };
+      q = pr >= 0.2 ? pr + 8 / 9 * Mu / phiMn : pr / 2 + Mu / phiMn; if(q <= 1) return { b, t, kg:Pp.kgm, q, phiPn, phiMn, lam, Pu, Mu, r }; } return null; };
   const cols = G.nudos.filter(n => n.t !== 'sin').map(n => { const r = reac[n.id];
     const Pu = Math.max(1.4 * r.D, 1.2 * r.D + 1.6 * r.Lr + 0.8 * r.Wp, 1.2 * r.D + 1.6 * r.Wp + 0.5 * r.Lr), Tu = 1.6 * r.Ws - 0.9 * r.D;
     const hc = pd.altNudo(n), H = Math.max(1.6 * Math.max(r.Wp, r.Ws) * Math.sin(rad), CS_P * r.D), Mu = H * hc;
@@ -410,7 +412,7 @@ function calcP(P, G){
   // ── kilos de acero
   const mCorr = corr.reduce((a, c) => a + c.L * c.nInt, 0), mPort = port.reduce((a, t) => a + t.L, 0), mBord = bord.reduce((a, t) => a + t.L, 0);
   const kg = (cr ? cr.kg * mCorr : 0) + (vp ? vp.kg * mPort : 0) + (vb ? vb.kg * mBord : 0) + (col ? col.kg * cols.reduce((a, c) => a + c.hc + 0.1, 0) : 0);
-  return { cr, Lc, sc, vp, vb, port, bord, col, cols, corr, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h, hMin:pd.hMin, hMax:pd.hMax,
+  return { cr, Lc, sc, vp, vb, port, bord, col, cols, corr, area, pd, V, rad, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h, hMin:pd.hMin, hMax:pd.hMax,
     LvMax:{ p:port.length ? Math.max(...port.map(t => t.L)) : 0, b:bord.length ? Math.max(...bord.map(t => t.L)) : 0 } };
 }
 function resultadosPHTML(P, Rz){
@@ -514,6 +516,12 @@ function costoPHTML(P, Dz, G, ro){
   const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
   const $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
   const inp = (k, v, sub) => `<input data-pp="${k}" ${sub ? `data-pps="${esc(sub)}"` : ''} inputmode="numeric" value="${esc(v ?? '')}" placeholder="$" ${ro} style="max-width:130px;text-align:right"/>`;
+  const { filas, tot, falta } = costoFilasP(P, Dz);
+  const np = P.verPan ? panelesP(P, G).length : 0;
+  return costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr);
+}
+function costoFilasP(P, Dz){
+  const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
   const filas = [];
   Dz.perfiles.forEach(p => filas.push({ t:`Tubo ${p.nom}`, c:p.nBarras, u:'barra de 6 m', pu:n(pr.tubo[p.nom]), k:'tubo', s:p.nom }));
   filas.push({ t:'Platinas (placas base y de tapa)', c:Math.ceil(Dz.placas.kg), u:'kg', pu:n(pr.plat), k:'plat' });
@@ -522,7 +530,9 @@ function costoPHTML(P, Dz, G, ro){
   filas.push({ t:'Sello pasa-cubierta', c:Dz.nCol, u:'und', pu:n(pr.sello), k:'sello' });
   filas.push({ t:'Fabricación, pintura y montaje (acero instalado)', c:Math.round(Dz.kgNeto), u:'kg', pu:n(pr.mo), k:'mo' });
   const tot = filas.reduce((a, r) => a + (isFinite(r.pu) ? r.c * r.pu : 0), 0), falta = filas.filter(r => !isFinite(r.pu)).length;
-  const np = P.verPan ? panelesP(P, G).length : 0;
+  return { filas, tot, falta, pr };
+}
+function costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr){
   return `<div class="card"><div class="ct">⑦ Costo</div>
     <p class="hint" style="margin:0 0 6px">Escriba los precios unitarios. Los vacíos no se suman.</p>
     <div class="tw"><table class="t"><thead><tr><th>Concepto</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Precio unitario</th><th class="n">Subtotal</th></tr></thead><tbody>
@@ -533,5 +543,147 @@ function costoPHTML(P, Dz, G, ro){
       <div><span>Por m² de planta</span><b>${$$f(tot / G.area)}</b></div>
       ${np ? `<div><span>Por panel</span><b>${$$f(tot / np)}</b><small>${np} paneles</small></div>` : ''}</div>
     ${ro ? '' : '<button class="btn sec sm" id="pPrecDef" type="button" style="margin-top:8px">Guardar estos precios como precios por defecto</button><div class="hint">Así las próximas estructuras arrancan con ellos (cada memoria puede cambiarlos).</div>'}
+  </div>`;
+}
+
+/* ═══ Etapa 4 (28-dic): memoria de cálculo imprimible ═══
+   Portada de la app + 1 generalidades, 2 descripción (planta con paneles y corte), 3 materiales, 4 cargas, 5 diseño de elementos,
+   6 columnas y apoyos, 7 detalles tipo (DET_PANELES), 8 cantidades (y costo si `P.memCosto`), 9 conclusión (`P.concl`, vacío = automática) y firma. */
+function conclusionAutoP(P, G, Rz){
+  if(!Rz) return '';
+  const malas = Rz.cols.filter(c => !c.ok), faltan = [!Rz.cr && 'correas', !Rz.vp && 'vigas portantes', !Rz.col && 'columnas'].filter(Boolean);
+  const per = [Rz.cr && `correas en tubo ${perNom(Rz.cr)}`, Rz.vp && `vigas portantes en tubo ${perNom(Rz.vp)}`, Rz.vb && `vigas de borde en tubo ${perNom(Rz.vb)}`, Rz.col && `columnas en tubo ${Rz.col.b}×${Rz.col.b}×${Rz.col.t}`].filter(Boolean).join(', ');
+  let t = `La estructura metálica propuesta para soportar los paneles solares, con ${per}, cumple los requisitos de resistencia y servicio de la NSR-10 para las cargas indicadas en esta memoria`;
+  if(faltan.length) t = `No se encontró un perfil del catálogo que cumpla para: ${faltan.join(', ')}. Se debe revisar la geometría antes de construir`;
+  t += '.';
+  if(malas.length) t += ` Las columnas ${malas.map(c => c.id).join(', ')} no cumplen en su apoyo (${[...new Set(malas.map(c => c.nota))].join('; ').toLowerCase()}) y deben corregirse antes de la construcción.`;
+  else t += ' Todos los apoyos de las columnas cumplen con el detalle tipo indicado (D1 sobre viga de amarre, D2 en el fondo de la viga canal).';
+  t += ' La instalación debe seguir los detalles tipo de esta memoria; cualquier cambio en la ubicación de las columnas, en las luces o en el tipo de panel requiere revisar de nuevo el cálculo.';
+  return t;
+}
+async function memoriaPHTML(){
+  const m = S.m, P = datosP(), G = plantaP(P), F = m.ficha || {}, c = S.cfg, fR = (x, d = 2) => Correas.fmt(x, d);
+  if(!G.ok) return '<p>Faltan las medidas de la estructura.</p>';
+  const Rz = calcP(P, G), Dz = despieceP(P, G, Rz), pd = pendP(P, G), w = Rz?.vp?.r?.q?.w || Rz?.cr?.r?.q?.w;
+  const lugar = [F.dir, F.mun, F.depto].filter(Boolean).join(', ');
+  const fecha = F.fecha ? new Date(F.fecha + 'T12:00').toLocaleDateString('es-CO', { day:'numeric', month:'long', year:'numeric' }) : '';
+  const np = panelesP(P, G).length, Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1];
+  let nF = 0, nT = 0; const fig = (h, cap) => `<figure class="ax-fig pn-fig">${h}<figcaption>Figura ${++nF}. ${cap}</figcaption></figure>`, tcap = t => `<div class="pn-tcap">Tabla ${++nT}. ${t}</div>`;
+  const kv = filas => `<table class="ax-kv rv-kv-full">${filas.filter(Boolean).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+  const eleHTML = (n, tit, x, luz, ancho, txt) => !x ? `<h4>${n} ${tit}</h4><p class="ax-nota">No se encontró un tubo del catálogo que cumpla.</p>` : `<h4>${n} ${tit} — tubo ${perNom(x)}</h4>
+    <div class="rv-pr-row">${kv([['Perfil', `Tubo estructural ${perNom(x)} mm, A500 Gr. B (${fR(x.kg)} kg/m)`], ['Luz que controla', `${fR(luz)} m (simplemente apoyada)`], ['Ancho aferente', `${fR(ancho)} m`], ['Función', txt]])}
+      <figure class="ax-fig">${svgSecCorrea({ mat:'met', sec:'HSS', H:x.H, B:x.B, tH:x.t }, true)}</figure></div>
+    ${tablaChk(x.r, true)}<p><span class="ax-box">${x.r.cumple ? 'CUMPLE' : 'NO CUMPLE'}</span> D/C máxima = ${fR(x.r.max)}</p>`;
+  const Pv = { ...P, verPan:true };
+  let h = `<div class="ax rv-print pn-print">
+  <section><div class="ax-hd"><div class="ax-t">MEMORIA DE CÁLCULO — ESTRUCTURA METÁLICA PARA PANELES SOLARES</div><div class="ax-n">Estructura soldada sobre cubierta existente (NSR-10 Títulos B y F)</div>
+    <table class="ax-id"><tr><td><b>Proyecto:</b></td><td>${esc(F.proyecto || m.titulo || '')}</td><td><b>Ingeniero:</b></td><td>${esc((c.nombre_firma || '').replace(/^ING\.\s*/, ''))}</td></tr>
+    <tr><td><b>Documento:</b></td><td>${esc(m.consecutivo)}</td><td><b>Fecha:</b></td><td>${esc(fecha)}</td></tr></table></div>
+  <h3>1. Generalidades</h3>
+  ${kv([['Propietario / cliente', esc(F.prop || '—')], ['Ubicación', esc(lugar || '—')], ['Uso de la edificación', esc(F.uso || '—')], ['Paneles', `${esc(P.panel?.nombre || '')}${np ? ` · ${np} paneles` : ''}`], ['Riel de montaje', esc(P.riel?.nombre || '')]])}
+  <p><b>Objetivo.</b> Diseñar la estructura metálica que soporta los paneles solares sobre la cubierta existente, de acuerdo con el Reglamento Colombiano de Construcción Sismo Resistente NSR-10.</p>
+  <p><b>Alcance.</b> Comprende las correas, las vigas, las columnas, sus uniones y el anclaje de cada columna a la estructura existente (viga de amarre o fondo de viga canal), incluida la revisión de la viga de amarre ante el levantamiento por viento. No hace parte de esta memoria la revisión global de la edificación existente, de su cubierta, de sus muros ni de su cimentación.</p>
+  <table class="ax-tb"><thead><tr><th>Norma</th><th>Título / numeral</th><th>Aplicación</th></tr></thead><tbody>
+    <tr><td>NSR-10</td><td>Título B — B.2, B.3, B.4, B.6</td><td>Combinaciones, cargas muertas, carga viva de cubierta y viento</td></tr>
+    <tr><td>NSR-10</td><td>Título F — F.2 (LRFD)</td><td>Diseño de miembros y uniones de acero</td></tr>
+    <tr><td>NSR-10</td><td>Título C — C.17 / Apéndice C-D</td><td>Anclajes al concreto existente</td></tr></tbody></table>
+  </section>
+  <section><h3>2. Descripción de la estructura</h3>
+  <p>La estructura es una retícula de tubos estructurales soldados ubicada entre ${fR(pd.hMin)} m y ${fR(pd.hMax)} m por encima de la lámina de la cubierta existente. Las columnas se apoyan sobre los muros (viga de amarre o fondo de viga canal) con una placa angosta de dos anclajes alineados con el muro, que se considera articulada; en la parte superior, la unión columna–viga es soldada en todo el contorno y rígida, de modo que cada línea de columnas trabaja como un pórtico que resiste las cargas horizontales sin necesidad de riostras. Las vigas van en todos los ejes con paneles y cierran el perímetro; sobre ellas se apoyan las correas, perpendiculares a los rieles de aluminio, y sobre las correas los rieles que sostienen los paneles.</p>
+  ${kv([['Planta', `${fR(Lx)} m (X) × ${fR(Ly)} m (Y) · ${fR(G.area, 1)} m² con paneles`], ['Ejes', `X: ${G.X.map((_, i) => i + 1).join(', ')} con separaciones ${G.sx.map(x => fR(x)).join(', ')} m · Y: ${G.Y.map((_, j) => letraEje(j)).join(', ')} con separaciones ${G.sy.map(x => fR(x)).join(', ')} m`],
+    ['Columnas', `${Rz.cols.length} · alturas sobre la lámina de ${fR(pd.hMin)} a ${fR(pd.hMax)} m`], ['Pendiente de los paneles', `${fR(pd.th, 1)}° en la dirección ${pd.dir}, subiendo hacia el eje ${pd.ejeAlto}${Math.abs(pd.th - pd.thC) > 0.01 ? ` (lámina existente ${fR(pd.thC, 1)}°)` : ''}`],
+    ['Rieles', `en la dirección ${P.dirRiel !== 'Y' ? 'X' : 'Y'}, apoyados en las correas cada ${fR(Rz.sc)} m como máximo (luz máxima del riel ${fR(G.sMax)} m)`]])}
+  ${fig(svgPlantaP(Pv, G, new Set(Rz.cols.filter(x => !x.ok).map(x => x.id))), `Planta de la estructura por ejes, con los paneles (azul) y el tipo de apoyo de cada columna (verde: viga de amarre, azul: fondo de viga canal).`)}
+  ${fig(svgCorteP(P, G), 'Corte en el sentido de la pendiente con la altura de cada columna sobre la lámina (m).')}
+  </section>
+  <section><h3>3. Materiales</h3>
+  <table class="ax-tb"><thead><tr><th>Elemento</th><th>Material</th><th>Propiedades</th></tr></thead><tbody>
+    <tr><td>Tubos (correas, vigas, columnas)</td><td>ASTM A500 Gr. B</td><td>Fy = 317 MPa · Fu = 400 MPa · espesor de diseño 0.93 t</td></tr>
+    <tr><td>Platinas</td><td>ASTM A36</td><td>Fy = 250 MPa · Fu = 400 MPa</td></tr>
+    <tr><td>Soldadura</td><td>Electrodo E70XX</td><td>FEXX = 490 MPa</td></tr>
+    <tr><td>Anclajes</td><td>Varilla roscada ASTM A193 B7 (o A307) con adhesivo epóxico para concreto fisurado</td><td>Concreto existente supuesto f'c = 21 MPa</td></tr></tbody></table>
+  </section>
+  <section><h3>4. Cargas</h3>
+  <h4>4.1 Carga muerta</h4>
+  <table class="ax-tb"><thead><tr><th>Carga por área</th><th>Fuente</th><th>kg/m²</th></tr></thead><tbody>${Rz.area.items.filter(i => i.kg > 0).map(i => `<tr><td>${esc(i.n === 'Otras cargas permanentes' ? 'Peso propio de las correas' : i.n)}</td><td>${esc(i.n === 'Otras cargas permanentes' ? `Tubo ${perNom(Rz.cr)} cada ${Correas.fmt(Rz.sc)} m` : i.fuente || '')}</td><td class="c">${fR(i.kg)}</td></tr>`).join('')}
+    <tr class="tot"><td colspan="2">Total (el peso propio de vigas y columnas se suma en cada elemento)</td><td class="c">${fR(Rz.area.kg)} kg/m² = ${fR(Rz.area.qD, 3)} kN/m²</td></tr></tbody></table>${tcap('Carga muerta por área.')}
+  <h4>4.2 Carga viva</h4><p>Carga viva de mantenimiento de cubierta Lr = ${fR(LR_P)} kN/m² sobre la proyección horizontal (Tabla B.4.2.1-2).</p>
+  <h4>4.3 Viento (B.6.5)</h4>
+  ${w?.ok ? kv([['Velocidad básica V', `${w.V} m/s (${Math.round(w.V * 3.6)} km/h) · Figura B.6.4-1`], ['Factor de importancia I', w.I], ['Exposición / Kz / Kd', `${esc(w.ex?.usada || '')} · ${fR(w.Kz, 3)} · ${w.Kd}`],
+      ['qh = 0.613·Kz·Kzt·Kd·V²·I', `${fR(w.qh, 3)} kN/m²`], ['Tipo de análisis', 'Cubierta libre, componentes y revestimiento (Figura B.6.5-19A), zona 3 de borde para todos los elementos (del lado seguro)'],
+      ['Presión / succión de diseño', `${fR(Rz.pP, 3)} / ${fR(Rz.pS, 3)} kN/m² (mínimo 0.40 kN/m²)`]]) : '<p class="ax-nota">Faltan datos de viento.</p>'}
+  <h4>4.4 Combinaciones de carga (B.2.4)</h4>
+  <p>1.4D · 1.2D + 1.6Lr + 0.8W · 1.2D + 1.6W + 0.5Lr · 0.9D + 1.6W (succión). Para las deflexiones se usan las cargas de servicio.</p>
+  </section>
+  <section><h3>5. Diseño de los elementos</h3>
+  <p>Cada familia de elementos lleva un solo perfil: el tubo más liviano del catálogo que cumple con la luz y el ancho aferente más desfavorables. Las verificaciones siguen la NSR-10 F.2 (flexión biaxial, cortante y deflexión).</p>
+  ${eleHTML('5.1', 'Correas', Rz.cr, Rz.Lc, Rz.sc, 'Reciben los rieles de los paneles y se apoyan en las vigas portantes')}
+  ${eleHTML('5.2', 'Vigas portantes', Rz.vp, Rz.LvMax.p, Rz.port.length ? Math.max(...Rz.port.map(t => t.trib)) : 0, 'Reciben las correas y llevan la carga a las columnas')}
+  ${Rz.bord.length ? eleHTML('5.3', 'Vigas de borde', Rz.vb, Rz.LvMax.b, G.sMax, 'Paralelas a las correas; cierran el perímetro y amarran los pórticos') : ''}
+  <h4>${Rz.bord.length ? '5.4' : '5.3'} Columnas${Rz.col ? ` — tubo ${Rz.col.b}×${Rz.col.b}×${Rz.col.t}` : ''}</h4>
+  ${Rz.col ? kv([['Modelo', 'Pórtico de base articulada y unión superior rígida: M = H·h, K = 2.1'], ['Fuerza horizontal H', 'máx(1.6·W·sen θ; 0.375·D) por columna (viento sobre los paneles inclinados o sismo con Cs = 0.375)'],
+      ['Carga axial y momento que controlan', `Pu = ${fR(Rz.col.Pu, 1)} kN · Mu = ${fR(Rz.col.Mu, 2)} kN·m`], ['Esbeltez', `K·L/r = 2.1 × ${fR(Rz.hMax)} m / ${fR(Rz.col.r, 1)} mm = ${fR(Rz.col.lam, 0)}`],
+      ['Resistencias', `φPn = ${fR(Rz.col.phiPn, 1)} kN · φMn = ${fR(Rz.col.phiMn, 2)} kN·m`], ['Interacción (H1-1)', `${fR(Rz.col.q)} ≤ 1.0 — CUMPLE`]]) : '<p class="ax-nota">Ninguna columna del catálogo cumple.</p>'}
+  </section>
+  <section><h3>6. Columnas y apoyos</h3>
+  <p>Cada columna lleva el detalle tipo de lo que encuentra debajo de la lámina. El levantamiento Tu = 1.6·W(succión) − 0.9·D se compara con la capacidad del anclaje del detalle (D1 ≈ ${CAP_D1} kN, D2 ≈ ${CAP_D2} kN; adhesivo con τ = 5 MPa en concreto fisurado), y en la viga de amarre se revisa el momento por el jalón en la mitad del tramo entre columnas de confinamiento: M = Tu·Lc/4 ≤ φMn (Lc = ${fR(Correas.num(P.lConf, 3))} m, φMn = ${fR(Correas.num(P.MnAm, 7.5))} kN·m).</p>
+  <table class="ax-tb"><thead><tr><th>Columna</th><th>Apoyo</th><th>Altura (m)</th><th>Pu (kN)</th><th>Tu (kN)</th><th>Anclaje (kN)</th><th>M viga / φMn</th><th>Resultado</th></tr></thead><tbody>
+    ${Rz.cols.map(x => `<tr><td>${x.id}</td><td>${APOYOS_P[x.t].n}${APOYOS_P[x.t].det !== '—' ? ` (${APOYOS_P[x.t].det})` : ''}</td><td class="c">${fR(x.hc)}</td><td class="c">${fR(x.Pu, 1)}</td><td class="c">${fR(Math.max(x.Tu, 0), 1)}</td><td class="c">${x.cap ? fR(x.cap, 1) : '—'}</td><td class="c">${x.Mam != null ? `${fR(x.Mam, 1)} / ${fR(Correas.num(P.MnAm, 7.5), 1)}` : '—'}</td><td class="c">${x.ok ? 'Cumple' : `<b>No cumple</b>`}</td></tr>`).join('')}</tbody></table>${tcap('Columnas, cargas y verificación del apoyo.')}
+  </section>
+  <section class="pn-det"><h3>7. Detalles tipo</h3>${DET_PANELES.defs}
+  ${DET_PANELES.det.map(d => `<div class="pn-d"><h4>${esc(d.t)}</h4><div class="pn-dfig">${d.figs.map(f => `<div>${f.svg.replace(/Columna 75×75×3/g, Rz.col ? `Columna ${Rz.col.b}×${Rz.col.b}×${Rz.col.t}` : 'Columna')}${f.cap ? `<div class="pn-cap">${esc(f.cap)}</div>` : ''}</div>`).join('')}</div>
+    <ul>${d.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}
+  </section>`;
+  if(Dz){
+    h += `<section><h3>8. Cantidades de obra</h3>
+    <table class="ax-tb"><thead><tr><th>Perfil</th><th>Pieza</th><th>Largo (m)</th><th>Cantidad</th><th>Dónde</th></tr></thead><tbody>
+      ${Dz.perfiles.map(p => p.lista.map((o, k) => `<tr><td>${k ? '' : `Tubo ${p.nom}`}</td><td>${esc(o.uso)}</td><td class="c">${fR(o.L)}</td><td class="c">${o.n}</td><td>${o.donde.length ? esc(o.donde.join(', ')) : '—'}</td></tr>`).join('')).join('')}</tbody></table>${tcap('Lista de corte (largos a ejes).')}
+    <table class="ax-tb"><thead><tr><th>Material</th><th>Cantidad</th></tr></thead><tbody>
+      ${Dz.perfiles.map(p => `<tr><td>Tubo ${p.nom} en barras de 6 m</td><td class="c">${p.nBarras} barra${p.nBarras > 1 ? 's' : ''} (aprovechamiento ${Math.round(p.aprov * 100)} %)</td></tr>`).join('')}
+      ${Dz.placas.D1 ? `<tr><td>Placa base D1 250 × 150 × 9.5 mm</td><td class="c">${Dz.placas.D1}</td></tr>` : ''}${Dz.placas.D2 ? `<tr><td>Placa base D2 200 × 150 × 9.5 mm</td><td class="c">${Dz.placas.D2}</td></tr>` : ''}
+      ${Dz.placas.tapa ? `<tr><td>Placa de tapa ${Rz.col.b + 20} × ${Rz.col.b + 20} × 6.4 mm</td><td class="c">${Dz.placas.tapa}</td></tr>` : ''}
+      ${Dz.anc['5/8'] ? `<tr><td>Anclaje químico 5/8", hef 125 mm</td><td class="c">${Dz.anc['5/8']}</td></tr>` : ''}${Dz.anc['1/2'] ? `<tr><td>Anclaje químico 1/2", hef 65 mm</td><td class="c">${Dz.anc['1/2']}</td></tr>` : ''}
+      <tr><td>Sello pasa-cubierta</td><td class="c">${Dz.nCol}</td></tr>
+      <tr class="tot"><td>Acero instalado / comprado</td><td class="c">${fR(Dz.kgNeto, 0)} kg / ${fR(Dz.kg, 0)} kg (${fR(Dz.kgNeto / G.area, 1)} kg/m²)</td></tr></tbody></table>${tcap('Resumen de materiales.')}`;
+    if(P.memCosto){ const { filas, tot, falta } = costoFilasP(P, Dz), $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
+      h += `<h4>Presupuesto de la estructura</h4><table class="ax-tb"><thead><tr><th>Concepto</th><th>Cantidad</th><th>Unidad</th><th>Precio unitario</th><th>Subtotal</th></tr></thead><tbody>
+        ${filas.map(r => `<tr><td>${r.t}</td><td class="c">${r.c}</td><td>${r.u}</td><td class="c">${$$f(r.pu)}</td><td class="c">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
+        <tr class="tot"><td colspan="4">Total${falta ? ` (faltan ${falta} precio${falta > 1 ? 's' : ''})` : ''}</td><td class="c">${$$f(tot)}</td></tr></tbody></table>${tcap('Presupuesto.')}
+        <p>Valor por m² de planta: ${$$f(tot / G.area)}${np ? ` · por panel: ${$$f(tot / np)} (${np} paneles)` : ''}.</p>`; }
+    h += '</section>';
+  }
+  h += `<section><h3>9. Conclusión</h3><p>${esc((P.concl || '').trim() || conclusionAutoP(P, G, Rz))}</p>
+    <div class="rv-firma">${c.firma_path ? `<img src="${esc(await urlDe(c.firma_path) || '')}" alt="Firma"/>` : '<span class="rv-sinfirma"></span>'}<div class="rv-fnom">${esc(c.nombre_firma || '')}<br/>${esc(c.matricula || '')}</div></div></section></div>`;
+  return h;
+}
+async function imprimirPaneles(){
+  const m = S.m;
+  try{
+    toast('Preparando la memoria…', 30000); await guardarPendientes();
+    const [uImg, uFirma] = await Promise.all([urlDe(m.imagen_path), urlDe(S.cfg.firma_path)]);
+    const pa = $('#print-area'); pa.innerHTML = portadaHTML(true, uImg, uFirma) + `<div class="doc-cuerpo">${await memoriaPHTML()}</div>`;
+    await Promise.all([...pa.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+    try{ await Promise.all(['400', 'italic 400', '600', '700'].map(v => document.fonts.load(`${v} 12px EBG`))); }catch(e){}
+    const per = perfilDe(m), pie = [per.l1, per.l2, per.correo && 'CORREO: ' + per.correo, per.dir && 'DIR: ' + per.dir, per.tel && 'TEL: ' + per.tel, per.ciudad].filter(x => (x || '').trim());
+    const q = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\A ') + '"';   // salto de línea en CSS = \A
+    const st = document.createElement('style');
+    st.textContent = `@page{size:letter;margin:.85in 0 1.05in;
+      @top-left{content:${q(m.consecutivo)};font:8pt 'EBG',serif;color:#777;padding-left:.75in;vertical-align:bottom;padding-bottom:6px;border-bottom:.6pt solid #999}
+      @top-right{content:${q(tituloArchivo(m.ficha))};font:8pt 'EBG',serif;color:#777;padding-right:.75in;vertical-align:bottom;padding-bottom:6px;border-bottom:.6pt solid #999}
+      @bottom-center{content:${q(pie.join('\n'))};white-space:pre;font:6.5pt 'EBG',serif;color:#777;vertical-align:top;padding-top:8px}
+      @bottom-right{content:counter(page) " / " counter(pages);font:600 9pt 'EBG',serif;color:#fff;background:#bbb;padding:2px 8px;margin:12px .75in 0 0;vertical-align:top;height:16px}}
+      @page portada{margin:0;@top-left{content:none;border:none}@top-right{content:none;border:none}@bottom-center{content:none}@bottom-right{content:none;background:none}}
+      #print-area .pg{page:portada}#print-area .doc-cuerpo{padding:0 .75in}`;
+    document.head.appendChild(st); const t = document.title; document.title = `${m.consecutivo}_${tituloArchivo(m.ficha)}`;
+    toast('Listo.', 800); window.print(); document.title = t; setTimeout(() => st.remove(), 500);
+  }catch(e){ err(e, 'No se pudo preparar la memoria'); }
+}
+function memoriaCardP(P, G, Rz, ro){
+  if(!Rz) return '';
+  return `<div class="card"><div class="ct">⑧ Memoria de cálculo</div>
+    <p class="hint" style="margin:0 0 6px">La memoria sale con la portada, la planta con los paneles, el corte, las cargas, el diseño de cada elemento, los apoyos, los detalles tipo D1–D6, las cantidades de obra, la conclusión y la firma.</p>
+    <div class="f"><label>Conclusión</label><textarea data-pk="concl" rows="4" placeholder="${esc(conclusionAutoP(P, G, Rz))}" ${ro}>${esc(P.concl || '')}</textarea><div class="hint">Vacía = la conclusión automática (en gris).</div></div>
+    <label class="chk" style="margin:6px 0"><input type="checkbox" id="pMemCosto" ${P.memCosto ? 'checked' : ''} ${ro}/> Incluir el presupuesto en la memoria</label>
+    <div><button class="btn" id="pImprimir" type="button">🖨 Imprimir memoria</button></div>
   </div>`;
 }

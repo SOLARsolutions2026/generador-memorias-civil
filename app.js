@@ -602,9 +602,9 @@ function estadoPaso(s){
   return ANEXOS_LISTO[s.id] ? estadoAnexo(s.id) : '';
 }
 // Botones de la cabecera de cada anexo: «Imprimir anexo» y «Marcar terminado» (siempre arriba, en el mismo sitio)
-const IMPRIME = { A:() => imprimirA(), B:() => imprimirB(), C:() => imprimirC(datosC()), D:() => imprimirD(), E:() => imprimirE() };
+const IMPRIME = { P:() => imprimirPaneles(), A:() => imprimirA(), B:() => imprimirB(), C:() => imprimirC(datosC()), D:() => imprimirD(), E:() => imprimirE() };
 function puedeImprimir(id){ const an = S.m?.anexos || {};
-  return id === 'A' ? true : id === 'B' ? an.B?.aplica !== false : id === 'C' ? !!an.C?.modelo : id === 'D' ? ['met','zap','ped'].some(k => an.D?.[k]?.length) : id === 'E' ? !!an.E?.con?.length : false; }
+  return id === 'A' ? true : id === 'B' ? an.B?.aplica !== false : id === 'C' ? !!an.C?.modelo : id === 'D' ? ['met','zap','ped'].some(k => an.D?.[k]?.length) : id === 'E' ? !!an.E?.con?.length : id === 'P' ? !!an.P?.res : false; }
 function pintarListo(){
   const box = $('#hdActs'); if(!box || !S.m) return;
   // puntos de la barra lateral
@@ -612,7 +612,7 @@ function pintarListo(){
     const e = estadoPaso(s); d.className = 'dot ' + e; d.textContent = e === 'ok' ? '✓' : s.n; });
   const id = S.paso, D = ANEXOS_LISTO[id], pop = $('#hdPop');
   let h = '';
-  if(IMPRIME[id] && puedeImprimir(id)) h += `<button class="btn" type="button" id="hdPrint">🖨 Imprimir anexo${id === 'C' ? ' ▾' : ''}</button>`;
+  if(IMPRIME[id] && puedeImprimir(id)) h += `<button class="btn" type="button" id="hdPrint">🖨 Imprimir ${id === 'P' ? 'memoria' : 'anexo'}${id === 'C' ? ' ▾' : ''}</button>`;
   let est = null, f = [], X = {};
   if(D && esIng() && !(id === 'B' && S.m.anexos?.B?.aplica === false)){
     const an = S.m.anexos || {}; X = an[id] || {}; f = D.faltan(an); est = estadoAnexo(id);
