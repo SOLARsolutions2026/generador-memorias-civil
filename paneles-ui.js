@@ -140,29 +140,53 @@ function pendP(P, G){
   const m = Math.min(0, L * d);                                             // si la lámina sube más que los paneles, el lado corto es el alto
   const alt = c => h + s(c) * d - m, alts = ejes.map(alt);
   const nom = j => dir === 'X' ? String(j + 1) : letraEje(j);
-  return { dir, th, thC, h, L, fin, d, ejes, alt, alts, hMin:Math.min(...alts), hMax:Math.max(...alts), nom, altNudo:n => alt(dir === 'X' ? n.x : n.y),
+  // Alturas escritas a mano por columna (28-dic, pedido de Amo): `hMan{'A-1': m}`; la parte de arriba sigue siendo el plano de los paneles
+  const man = P.hMan || {}, auto = n => alt(dir === 'X' ? n.x : n.y);
+  const altNudo = n => { const v = num(man[n.id]); return isFinite(v) && v > 0 ? v : auto(n); };
+  const cols = G.nudos.filter(n => n.t !== 'sin'), hs = cols.length ? cols.map(altNudo) : alts;
+  return { dir, th, thC, h, L, fin, d, ejes, alt, alts, hMin:Math.min(...hs), hMax:Math.max(...hs), nom, altNudo, auto, esMan:n => isFinite(num(man[n.id])) && num(man[n.id]) > 0,
     ejeAlto:fin ? nom(ejes.length - 1) : nom(0), ejeBajo:fin ? nom(0) : nom(ejes.length - 1) };
+}
+// Líneas de corte: los ejes perpendiculares al sentido de la pendiente (A, B… si la pendiente va en X)
+function lineasCorteP(P, G){ const pd = pendP(P, G), otro = pd.dir === 'X' ? G.Y : G.X;
+  return otro.map((c, j) => ({ j, c, nom:pd.dir === 'X' ? letraEje(j) : String(j + 1), nudos:G.nudos.filter(n => n.t !== 'sin' && (pd.dir === 'X' ? n.j === j : n.i === j)) })).filter(l => l.nudos.length); }
+// Tabla de alturas por columna (filas = ejes de letras, columnas = ejes de números); vacío = automática
+function alturasPHTML(P, G, pd, ro){
+  const man = P.hMan || {}, nMan = Object.keys(man).filter(k => parseFloat(man[k]) > 0).length;
+  const fil = G.Y.map((_, j) => `<tr><th>${letraEje(j)}</th>${G.X.map((_, i) => { const n = G.nudos.find(x => x.i === i && x.j === j);
+    if(!n || n.t === 'sin') return '<td class="pan-h0">—</td>';
+    return `<td><input data-ph="${n.id}" inputmode="decimal" value="${esc(man[n.id] ?? '')}" placeholder="${pd.auto(n).toFixed(2)}" class="${pd.esMan(n) ? 'man' : ''}" ${ro}/></td>`; }).join('')}</tr>`).reverse().join('');
+  return `<details class="pan-alt" ${P.altAbierta || nMan ? 'open' : ''}><summary>Alturas de cada columna${nMan ? ` · ${nMan} escrita${nMan > 1 ? 's' : ''} a mano` : ' (opcional)'}</summary>
+    <p class="hint" style="margin:4px 0 6px">Escriba la altura real sobre la lámina (m) cuando la cubierta no es pareja. Vacío = la que sale de la pendiente (en gris). La parte de arriba de la estructura sigue siendo plana.</p>
+    <div class="tw"><table class="t pan-ht"><thead><tr><th></th>${G.X.map((_, i) => `<th>${i + 1}</th>`).join('')}</tr></thead><tbody>${fil}</tbody></table></div>
+    ${nMan && !ro ? '<button class="btn sec sm" id="pHBorrar" type="button">Volver todas a automáticas</button>' : ''}</details>`;
 }
 function svgCorteP(P, G){
   const pd = pendP(P, G), tg = x => Math.tan(x * Math.PI / 180);
+  const lineas = lineasCorteP(P, G), lin = lineas.find(l => l.nom === P.corteEje) || lineas[0];
+  const cols = (lin ? lin.nudos : []).map(n => ({ n, c:pd.dir === 'X' ? n.x : n.y, h:pd.altNudo(n), man:pd.esMan(n) }));
   const W = 680, mx = 50, mxR = 90, k = Math.min((W - mx - mxR) / pd.L, 90);
   const s = c => pd.fin ? c : pd.L - c, X = c => mx + c * k, zR = c => s(c) * tg(pd.thC) - Math.min(0, pd.L * tg(pd.thC));
-  const zTop = Math.max(...[0, pd.L].map(c => zR(c) + pd.alt(c))) + 0.12;
+  const zT = c => zR(c) + pd.alt(c);                                                   // plano de la estructura (fijo)
+  const zB = cols.map(o => zT(o.c) - o.h), zMin = Math.min(0, ...zB);                   // la lámina pasa por la base de cada columna
+  const zTop = Math.max(zT(0), zT(pd.L)) - zMin + 0.12;
   const H = Math.round(zTop * k + 100), y0 = H - 50;
-  const yR = c => y0 - zR(c) * k;                                                      // lámina
-  const yT = c => yR(c) - pd.alt(c) * k;                                               // parte de arriba de la estructura
+  const yT = c => y0 - (zT(c) - zMin) * k, yR = c => y0 - (zR(c) - zMin) * k;
   const c0 = 0, c1 = pd.L, ext = 0.35;
   let h = `<defs><marker id="pArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker></defs>`;
   // lámina existente
-  h += `<line x1="${X(c0) - 20}" y1="${yR(c0) + (pd.fin ? 1 : -1) * 20 * tg(pd.thC)}" x2="${X(c1) + 20}" y2="${yR(c1) - (pd.fin ? 1 : -1) * 20 * tg(pd.thC)}" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/>`;
+  const base = o => yT(o.c) + o.h * k, pts = cols.map(o => [X(o.c), base(o)]);
+  if(pts.length){ const e = (pd.fin ? 1 : -1) * 20 * tg(pd.thC); pts.unshift([pts[0][0] - 20, pts[0][1] + e]); pts.push([pts[pts.length - 1][0] + 20, pts[pts.length - 1][1] - e]); }
+  h += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#94a3b8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
   // viga superior y paneles
   h += `<line x1="${X(c0)}" y1="${yT(c0)}" x2="${X(c1)}" y2="${yT(c1)}" stroke="#1f3a60" stroke-width="4"/>`;
   const dyP = 0.12 * k, sl = (yT(c1) - yT(c0)) / (X(c1) - X(c0)), xa = X(c0) - ext * k, xb = X(c1) + ext * k;
   h += `<line x1="${xa}" y1="${yT(c0) - dyP + sl * (xa - X(c0))}" x2="${xb}" y2="${yT(c0) - dyP + sl * (xb - X(c0))}" stroke="#1e3a8a" stroke-width="6" opacity=".55"/>`;
   // columnas con su altura
+  cols.forEach(o => { const c = o.c, yb = base(o), col = o.man ? '#7c3aed' : '#1f3a60';
+    h += `<line x1="${X(c)}" y1="${yb}" x2="${X(c)}" y2="${yT(c)}" stroke="${col}" stroke-width="3"/><rect x="${X(c) - 7}" y="${yb - 2}" width="14" height="4" fill="${col}"/>`;
+    h += `<text x="${X(c) + 5}" y="${(yb + yT(c)) / 2 + 4}" font-size="11.5" font-weight="600" fill="${col}">${o.h.toFixed(2)}${o.man ? ' ✎' : ''}</text>`; });
   pd.ejes.forEach((c, j) => {
-    h += `<line x1="${X(c)}" y1="${yR(c)}" x2="${X(c)}" y2="${yT(c)}" stroke="#1f3a60" stroke-width="3"/><rect x="${X(c) - 7}" y="${yR(c) - 2}" width="14" height="4" fill="#1f3a60"/>`;
-    h += `<text x="${X(c) + 5}" y="${(yR(c) + yT(c)) / 2 + 4}" font-size="11.5" font-weight="600" fill="#1f3a60">${pd.alt(c).toFixed(2)}</text>`;
     h += `<text x="${X(c)}" y="${y0 + 32}" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">${pd.nom(j)}</text><line x1="${X(c)}" y1="${y0 + 8}" x2="${X(c)}" y2="${y0 + 18}" stroke="#64748b"/>`;
     if(j) { const a = pd.ejes[j - 1]; h += `<text x="${(X(a) + X(c)) / 2}" y="${y0 + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">${(c - a).toFixed(2)}</text>`; }
   });
@@ -170,7 +194,8 @@ function svgCorteP(P, G){
   // flecha «sube»
   const ya = Math.min(yT(c0), yT(c1)) - dyP - 26, xs = pd.fin ? [X(c0) + 20, X(c1) - 20] : [X(c1) - 20, X(c0) + 20];
   h += `<line x1="${xs[0]}" y1="${ya}" x2="${xs[1]}" y2="${ya}" stroke="#b45309" stroke-width="2" marker-end="url(#pArr)"/><text x="${(xs[0] + xs[1]) / 2}" y="${ya - 6}" text-anchor="middle" font-size="12" font-weight="600" fill="#b45309">Sube hacia el eje ${pd.ejeAlto} · paneles ${pd.th}°</text>`;
-  h += `<text x="${X(pd.fin ? c1 : c0) + (pd.fin ? 24 : -24)}" y="${yR(pd.fin ? c1 : c0) + 4}" text-anchor="${pd.fin ? 'start' : 'end'}" font-size="11" fill="#64748b">Lámina ${pd.thC}°</text>`;
+  if(pts.length) h += `<text x="${pd.fin ? pts[pts.length - 1][0] + 4 : pts[0][0] - 4}" y="${(pd.fin ? pts[pts.length - 1][1] : pts[0][1]) + 18}" text-anchor="${pd.fin ? 'start' : 'end'}" font-size="11" fill="#64748b">Lámina</text>`;
+  if(lin) h += `<text x="${W - 6}" y="16" text-anchor="end" font-size="11.5" font-weight="600" fill="#334155">Corte por el eje ${lin.nom}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Corte en el sentido de la pendiente">${h}</svg>`;
 }
 function panePaneles(){
@@ -198,7 +223,9 @@ function panePaneles(){
       ${inp('thC', 'Pendiente de la lámina existente (°)', { n:1, ph:String(P.th ?? ''), h:'Vacío = igual a la de los paneles: todas las columnas iguales' })}
     </div>
     ${G.ok ? (() => { const pd = pendP(P, G); return `<div class="pan-corte">${svgCorteP(P, G)}</div>
-      <div class="hint">Corte típico en el sentido de la pendiente (dirección ${pd.dir}). Alturas de las columnas sobre la lámina, en metros: de ${pd.hMin.toFixed(2)} m a ${pd.hMax.toFixed(2)} m.${Math.abs(pd.th - pd.thC) > 0.01 ? ` La estructura ${pd.th > pd.thC ? 'agrega' : 'quita'} ${Math.abs(pd.th - pd.thC).toFixed(1)}° a la pendiente de la lámina.` : ''}</div>${pd.hMax > 1.2 ? `<div class="aviso">La columna más alta mide ${pd.hMax.toFixed(2)} m sobre la lámina (más de 1.2 m): revise si conviene repartir la diferencia o cambiar el sentido.</div>` : ''}`; })() : ''}
+      ${(() => { const ls = lineasCorteP(P, G); return ls.length > 1 ? `<div class="fg g3" style="margin-top:4px"><div class="f"><label>Ver el corte por el eje</label><select id="pCorte">${ls.map(l => `<option ${l.nom === (P.corteEje || ls[0].nom) ? 'selected' : ''}>${l.nom}</option>`).join('')}</select></div></div>` : ''; })()}
+      ${alturasPHTML(P, G, pd, ro)}
+      <div class="hint">Corte en el sentido de la pendiente (dirección ${pd.dir}). Alturas de las columnas sobre la lámina, en metros: de ${pd.hMin.toFixed(2)} m a ${pd.hMax.toFixed(2)} m. En morado ✎ las escritas a mano.${Math.abs(pd.th - pd.thC) > 0.01 ? ` La estructura ${pd.th > pd.thC ? 'agrega' : 'quita'} ${Math.abs(pd.th - pd.thC).toFixed(1)}° a la pendiente de la lámina.` : ''}</div>${pd.hMax > 1.2 ? `<div class="aviso">La columna más alta mide ${pd.hMax.toFixed(2)} m sobre la lámina (más de 1.2 m): revise si conviene repartir la diferencia o cambiar el sentido.</div>` : ''}`; })() : ''}
   </div>
 
   <div class="card"><div class="ct">② Medidas de la estructura</div>
@@ -257,15 +284,20 @@ function panePaneles(){
   if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
   $$('[data-pac]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pac; P[k] = { ...(P[k] || {}), modo:el.value }; guardarMemoria(); panePaneles(); });
   $$('[data-pacd]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pacd; P[k] = { ...(P[k] || {}), d:el.value }; guardarMemoria(); panePaneles(); });
+  if($('#pCorte')) $('#pCorte').onchange = e => { P.corteEje = e.target.value; guardarMemoria(); panePaneles(); };
+  $$('[data-ph]', pn).forEach(el => el.onchange = () => { P.hMan = P.hMan || {}; const v = parseFloat(String(el.value).replace(',', '.'));
+    if(v > 0) P.hMan[el.dataset.ph] = v; else delete P.hMan[el.dataset.ph]; P.altAbierta = true; guardarMemoria(); setTimeout(redibujarP, 0); });
+  if($('#pHBorrar')) $('#pHBorrar').onclick = () => { P.hMan = {}; guardarMemoria(); panePaneles(); };
+  const dAlt = $('.pan-alt', pn); if(dAlt) dAlt.ontoggle = () => { P.altAbierta = dAlt.open; };
   if($('#pVerPan')) $('#pVerPan').onchange = e => { P.verPan = e.target.checked; guardarMemoria(); panePaneles(); };
   if($('#pRiel')) $('#pRiel').onchange = e => { P.riel = { ...(bib.rieles[e.target.value]) }; guardarMemoria(); panePaneles(); };
   if(!ro) activarPlantaP(P);
 }
 // Redibuja sin perder el foco del campo que se está escribiendo
 function redibujarP(k){
-  const foco = document.activeElement?.dataset?.pk, pos = document.activeElement?.selectionStart;
+  const ae = document.activeElement, foco = ae?.dataset?.pk ? `[data-pk="${ae.dataset.pk}"]` : ae?.dataset?.ph ? `[data-ph="${ae.dataset.ph}"]` : null, pos = ae?.selectionStart;
   panePaneles();
-  if(foco){ const el = $(`[data-pk="${foco}"]`); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(e){} } }
+  if(foco){ const el = $(foco); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(e){} } }
 }
 function activarPlantaP(P){
   const sv = $('#pPlanta'); if(!sv) return;
