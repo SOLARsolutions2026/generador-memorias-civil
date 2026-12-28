@@ -907,3 +907,15 @@ th.n{text-align:right}
 .sis-pills span{background:#eef2f7;border-radius:20px;padding:3px 10px;font-size:12px;color:#41505f}
 .sis-pills b{color:#1f3b63}
 @media (max-width:900px){.sis-grid.dos{grid-template-columns:1fr}}
+
+/* Estructura para paneles (28-dic) */
+.pan-lg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#555;margin-top:8px}
+.pan-lg span{display:inline-flex;align-items:center;gap:6px}
+.pan-lg i{display:inline-block;width:12px;height:12px;border-radius:3px}
+.pan-lg i.vp{height:5px;background:#185FA5;width:18px;border-radius:0}.pan-lg i.vi{height:2.5px;background:#185FA5;width:18px;border-radius:0}.pan-lg i.co{height:2px;background:#BA7517;width:18px;border-radius:0}
+.pan-pl{margin:6px 0;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
+.pan-pl [data-pn]:focus-visible rect{outline:none;stroke:#111;stroke-width:2}
+.pan-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.pan-res div{background:#f3f4f6;border-radius:8px;padding:8px 12px}.pan-res span{font-size:12px;color:#555;display:block}.pan-res b{font-size:20px}.pan-res small{display:block;font-size:11px;color:#666}
+.pan-ap{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:4px 0 8px}
+.aviso{border-left:3px solid #d97706;background:#fffbeb;padding:8px 12px;margin:8px 0;font-size:13px}.aviso.err{border-left-color:#dc2626;background:#fef2f2}

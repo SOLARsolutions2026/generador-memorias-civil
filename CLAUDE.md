@@ -302,6 +302,12 @@ cálculo detallado en letra de máquina; pestañas subrayadas; avisos con barra 
 
 - Columnas numéricas (23-nov, pedido de Amo: «los valores no aparecen debajo de su referencia»): `tabla()` del Anexo A marca con `.n` el título y las celdas de las columnas numéricas (`esNumA`), y `alinearTablas()` (app.js, MutationObserver) pone `th.n` (a la derecha) en cualquier tabla del generador cuyas celdas de esa columna sean todas `td.n`.
 
+## Estructura para paneles (28-dic, opción B de Amo: herramienta en el software) — `paneles-ui.js`
+- Tipo de memoria `paneles` (migración `mem_tipo_paneles`: check de `tipo` ampliado). Pasos `STEPS_PAN()` = ficha, revisiones, portada y página `P` (`PANES.P` → `panePaneles`); tarjeta ☀️ en «Nueva memoria», etiqueta y ficha de filtro en la lista.
+- Concepto acordado con Amo (23–28 dic): estructura soldada a 0.3–1.2 m sobre la lámina; columnas sobre muros (viga de amarre, fondo de viga canal o muro sin viga; cada columna puede ser distinta) cada 2.5 m (2.0 m con 120 km/h y muros a 5–6 m); base articulada (placa angosta con 2 anclajes en línea con el muro) y unión columna–viga soldada rígida = pórtico, sin cruces; vigas en todos los ejes con paneles y perímetro cerrado; correas perpendiculares a los rieles a ≤ luz máxima del riel; dos arreglos según la dirección de los rieles. Detalles tipo D1–D6 (artifact «Detalles tipo estructura para paneles»; D1 viga de amarre ⅝" hef 125 ≈ 9.9 kN; D2 fondo de canal ≥ 10 cm, ½" hef 65 ≈ 11.9 kN; muro sin viga = sin detalle). Catálogo de prueba en /home/claude/catalogo-paneles (cat2.js, usa Correas y AnexoA).
+- Etapa 1 (hecha): `anexos.P` = {V, h, He, th, panel, riel, dirRiel X|Y, sepX, sepY («3x2.5, 2.0»), off{'i,j':true} recuadros sin paneles, nudos{'A-1': canal|muro|sin} (vacío = amarre)}; `plantaP` (ejes 1,2,3… en X y A,B,C… en Y, nudos con n recuadros activos, esquina = 1 o 3 → no se puede dejar sin columna), `svgPlantaP` (tocar nudo = cambia apoyo, tocar recuadro = quita/pone paneles). Estado del paso: ✓ si no hay columnas sobre muro sin viga.
+- Pendiente: etapa 2 resultados (perfiles por luz real, jalón por columna vs D1/D2, viga de amarre, vigas largas por nudos «sin columna»), etapa 3 despiece y costo, etapa 4 PDF.
+
 ## Almacenamiento
 Supabase gratis = 1 GB de archivos (aviso al 80 %; Amo NO quiere aviso al 70 % ni medir la base de datos, 20/21-nov).
 Guardar en el NAS (21-nov, versión sencilla de Amo: sin pestaña nueva, sin opciones extra; `respaldo-ui.js` `guardarNAS` / `cargarZipNAS`):

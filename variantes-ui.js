@@ -26,7 +26,7 @@ function modalVariante(g){
     const orig = $('#vOrig', md)?.value || g.r.id, b = $('#vIr', md), lg = $('#vLog', md);
     b.disabled = true; lg.hidden = false; lg.textContent = '';
     const log = t => { lg.textContent += t + '\n'; };
-    try{ const nid = await crearVariante(g, orig, nom, log); cerrar(); toast(`Variante «${nom}» creada.`); S.m = null; ir(`#/m/${nid}/${g.r.tipo === 'revision' ? 'R' : 'ficha'}`); }
+    try{ const nid = await crearVariante(g, orig, nom, log); cerrar(); toast(`Variante «${nom}» creada.`); S.m = null; ir(`#/m/${nid}/${g.r.tipo === 'revision' ? 'R' : g.r.tipo === 'paneles' ? 'P' : 'ficha'}`); }
     catch(e){ log('⚠ ' + (e.message || e)); b.disabled = false; }
   };
   inp.onkeydown = e => { if(e.key === 'Enter') $('#vIr', md).click(); };

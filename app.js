@@ -171,7 +171,7 @@ async function renderLista(){
     let b = (g.vs.length ? `<button class="chev" type="button" data-chev="${g.r.id}" aria-label="Ver diseños" aria-expanded="false">▾</button>` : '')
       + (m.estado === 'wip' || m.estado === 'pau' ? `<button class="btn sm" type="button" data-variante="${g.r.id}" title="Duplicar para probar otro diseño sin tocar este">⧉ Crear variante</button>` : '')   // terminada: sin variantes (Amo 21-nov)
       + (m.estado === 'arch' ? (m.ficha?.nas ? '' : pill(c, t)) : `<select class="est-sel est-${m.estado}" data-est="${m.id}" aria-label="Cambiar estado">${['wip','pau','apr'].map(k => `<option value="${k}" ${m.estado === k ? 'selected' : ''}>${ESTADOS[k][1]}</option>`).join('')}</select>`);
-    const p1 = m.tipo === 'revision' ? 'R' : 'ficha';
+    const p1 = m.tipo === 'revision' ? 'R' : m.tipo === 'paneles' ? 'P' : 'ficha';
     if(m.estado === 'wip' || m.estado === 'pau') b += `<button class="btn sm danger" type="button" data-borrar="${g.r.id}" aria-label="Eliminar memoria">Eliminar</button><button class="btn sm pri" type="button" data-go="#/m/${m.id}/${p1}">Continuar</button>`;
     else if(m.estado === 'apr') b += `<button class="btn sm" type="button" data-go="#/m/${m.id}/ficha">Abrir</button>`;   // sin botón de portada (Amo 21-nov)
     else if(m.ficha?.nas) b += esIng() ? `<button class="btn sm" type="button" data-cargarzip="${g.r.id}">📂 Cargar ZIP</button>` : '';
@@ -199,14 +199,14 @@ async function renderLista(){
   const TABS = [['wip','En proceso'],['pau','Pausadas'],['apr','Terminadas'],['todas','Todas']];   // las guardadas en el NAS van en Terminadas (Amo 21-nov)
   if(LF.tab === 'arch') LF.tab = 'apr';
   const enTab = (m, k) => k === 'todas' || (k === 'apr' ? ['apr', 'arch'].includes(m.estado) : (m.estado || 'wip') === k);
-  const tipoDe = m => ['revision', 'verificacion', 'revest'].includes(m.tipo) ? m.tipo : 'completo';
+  const tipoDe = m => ['revision', 'verificacion', 'revest', 'paneles'].includes(m.tipo) ? m.tipo : 'completo';
   const fechaDe = m => m.updated_at;
   const anios = [...new Set(grupos.map(g => String(fechaDe(g.def) || '').slice(0, 4)).filter(Boolean))].sort().reverse();
   const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
   const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const filaHTML = g => { const m = g.def, f = m.ficha || {};
       const lugar = [f.mun, f.depto].filter(Boolean).join(', '), mb = g.todos.reduce((a, x) => a + tamDe(x.id), 0);
-      return `<div class="mgrp"><div class="mi"><div><div class="code">${esc(m.consecutivo)}</div><div class="nm">${esc(m.titulo || 'Sin nombre')}${m.tipo === 'revision' ? ' <span class="vtag tipo">🔍 Revisión de cubierta</span>' : m.tipo === 'verificacion' ? ' <span class="vtag tipo">🧰 Verificación puntual</span>' : m.tipo === 'revest' ? ' <span class="vtag tipo">🔎 Revisión estructural</span>' : ' <span class="vtag tipo dis">🏗️ Diseño</span>'}</div>
+      return `<div class="mgrp"><div class="mi"><div><div class="code">${esc(m.consecutivo)}</div><div class="nm">${esc(m.titulo || 'Sin nombre')}${m.tipo === 'revision' ? ' <span class="vtag tipo">🔍 Revisión de cubierta</span>' : m.tipo === 'verificacion' ? ' <span class="vtag tipo">🧰 Verificación puntual</span>' : m.tipo === 'revest' ? ' <span class="vtag tipo">🔎 Revisión estructural</span>' : m.tipo === 'paneles' ? ' <span class="vtag tipo">☀️ Estructura para paneles</span>' : ' <span class="vtag tipo dis">🏗️ Diseño</span>'}</div>
         <div class="meta">${esc(lugar || 'Sin ubicación')} · ${esc(f.prop || 'Sin propietario')} · ${m.estado==='arch' ? (m.ficha?.nas ? 'guardada en el NAS' : `archivada ${fmtFecha(m.archivada_en)}${m.paquete?` · ${esc(m.paquete)}`:''}`) : `${MB(mb).toFixed(1)} MB en la app · editada ${fmtFecha(m.updated_at)}`}${g.vs.length ? ` · <b>${g.todos.length} diseños</b> (★ ${esc(nomDis(m))})` : ''}</div>
         ${m.ficha?.nas ? `<div style="margin-top:6px"><span class="nas-tag">📦 En el NAS desde el ${fmtFecha(m.ficha.nas.fecha)} · ${esc(m.ficha.nas.zip)}${m.ficha.nas.disenos > 1 ? ` · ${m.ficha.nas.disenos} diseños` : ''}</span></div>` : ''}
         ${m.estado === 'pau' ? `<div class="meta pausa">⏸ ${esc((f.pausa || '').trim() || 'Pausada sin motivo escrito')}</div>` : ''}</div>
@@ -216,7 +216,7 @@ async function renderLista(){
     const cnt = k => grupos.filter(g => enTab(g.def, k)).length;
     $('#mfil').innerHTML = `<div class="mtabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" data-mtab="${k}" class="${LF.tab === k ? 'on' : ''}">${t}<b class="n">${cnt(k)}</b></button>`).join('')}</div>
       <div class="lbar"><input type="search" id="mq" placeholder="🔍 Buscar: cliente, proyecto, municipio, consecutivo…" value="${esc(LF.q)}" aria-label="Buscar memorias"/>
-        <div class="mchips">${[['','Todos'],['completo','🏗️ Diseño'],['revision','🔍 Revisión'],['revest','🔎 Rev. estructural'],['verificacion','🧰 Verificación']].map(([k, t]) => `<button type="button" class="mchip ${LF.tipo === k ? 'on' : ''}" data-mtipo="${k}">${t}</button>`).join('')}</div>
+        <div class="mchips">${[['','Todos'],['completo','🏗️ Diseño'],['revision','🔍 Revisión'],['revest','🔎 Rev. estructural'],['paneles','☀️ Paneles'],['verificacion','🧰 Verificación']].map(([k, t]) => `<button type="button" class="mchip ${LF.tipo === k ? 'on' : ''}" data-mtipo="${k}">${t}</button>`).join('')}</div>
         ${anios.length > 1 ? `<select id="manio" aria-label="Año"><option value="">Todos los años</option>${anios.map(a => `<option ${LF.anio === a ? 'selected' : ''}>${a}</option>`).join('')}</select>` : ''}</div>`;
     $$('[data-mtab]').forEach(b => b.onclick = () => { LF.tab = b.dataset.mtab; try{ localStorage.setItem('memTab', LF.tab); }catch(e){} pintarFil(); pintarLista(); });
     $$('[data-mtipo]').forEach(b => b.onclick = () => { LF.tipo = b.dataset.mtipo; pintarFil(); pintarLista(); });
@@ -283,6 +283,7 @@ function nuevaMemoria(){
       <button type="button" class="tcard" data-tipo="completo"><span class="ic">🏗️</span><b>Diseño completo</b><span>Estructura metálica nueva: cargas, sismo, modelo, elementos, conexiones y cimentación.</span><small>Anexos A a G · sismo opcional</small></button>
       <button type="button" class="tcard" data-tipo="revision"><span class="ic">🔍</span><b>Revisión de cubierta</b><span>Verificar si la cubierta existente soporta los paneles solares u otra carga. Una sola página para llenar en campo.</span><small>Correas metálicas y de madera · viento · fotos</small></button></div>`);
   $('.tipo-mem', md).insertAdjacentHTML('beforeend', `<button type="button" class="tcard" data-tipo="revest"><span class="ic">🔎</span><b>Revisión estructural</b><span>Estructura metálica existente: los mismos pasos del diseño completo, pero se termina aunque algo no cumpla y la memoria cierra con conclusiones y recomendaciones.</span><small>Anexos A a G · conclusiones</small></button>`);
+  $('.tipo-mem', md).insertAdjacentHTML('beforeend', `<button type="button" class="tcard" data-tipo="paneles"><span class="ic">☀️</span><b>Estructura para paneles</b><span>Estructura metálica nueva sobre una cubierta existente para montar paneles solares: planta por ejes y el apoyo de cada columna.</span><small>Columnas sobre muros · detalles tipo</small></button>`);
   $('.tipo-mem', md).insertAdjacentHTML('beforeend', `<button type="button" class="tcard" data-tipo="verificacion"><span class="ic">🧰</span><b>Verificación puntual</b><span>Solo los módulos que necesites, con datos escritos a mano: un FHE, una conexión, un elemento…</span><small>Consecutivo, portada y PDF</small></button>`);
   $('.tipo-mem', md).insertAdjacentHTML('afterend', `<div class="ver-mods" id="verMods" hidden><h4 class="sub" style="margin-top:14px">Herramientas — verificaciones puntuales</h4>${herrHTML([])}
     <div class="nav-btns" style="margin-top:10px"><button class="btn pri" type="button" id="verCrear">Crear verificación</button></div></div>`);
@@ -331,14 +332,14 @@ async function crearMemoria(tipo, her){
     const perfil = S.perfiles.find(x => x.predeterminado) || S.perfiles[0];
     const hoy = hoyISO();
     const { data:m, error } = await sb.from('mem_memorias').insert({
-      consecutivo:cons, titulo:tipo === 'revision' ? 'Nueva revisión de cubierta' : tipo === 'revest' ? 'Nueva revisión estructural' : tipo === 'verificacion' ? 'Nueva verificación puntual' : 'Nueva memoria', perfil_id:perfil?.id || null, tipo,
-      ficha:{ tipo:'empresa', docTipo:'NIT', fecha:hoy, titulo_doc:tipo === 'revision' ? 'MEMORIA DE CÁLCULO REVISIÓN DE CUBIERTA' : tipo === 'revest' ? TITULO_REV : tipo === 'verificacion' ? 'MEMORIA DE CÁLCULO — VERIFICACIÓN ESTRUCTURAL' : TITULO_DEF },
+      consecutivo:cons, titulo:tipo === 'revision' ? 'Nueva revisión de cubierta' : tipo === 'revest' ? 'Nueva revisión estructural' : tipo === 'verificacion' ? 'Nueva verificación puntual' : tipo === 'paneles' ? 'Nueva estructura para paneles' : 'Nueva memoria', perfil_id:perfil?.id || null, tipo,
+      ficha:{ tipo:'empresa', docTipo:'NIT', fecha:hoy, titulo_doc:tipo === 'revision' ? 'MEMORIA DE CÁLCULO REVISIÓN DE CUBIERTA' : tipo === 'revest' ? TITULO_REV : tipo === 'verificacion' ? 'MEMORIA DE CÁLCULO — VERIFICACIÓN ESTRUCTURAL' : tipo === 'paneles' ? 'MEMORIA DE CÁLCULO ESTRUCTURA METÁLICA PARA PANELES SOLARES' : TITULO_DEF },
       ...(tipo === 'verificacion' ? { anexos:{ her:her || [], mods:modsDeHer(her || []) } } : {}),
     }).select().single();
     if(error) throw error;
     await sb.from('mem_revisiones').insert({ memoria_id:m.id, rev:0, fecha:hoy, descripcion:'Emisión inicial', elaboro:S.cfg.iniciales || '', reviso:'', aprobo:'' });
     toast(`Memoria ${cons} creada.`);
-    ir(`#/m/${m.id}/${tipo === 'revision' ? 'R' : tipo === 'verificacion' ? (modsDeHer(her || [])[0] || 'ficha') : 'ficha'}`);
+    ir(`#/m/${m.id}/${tipo === 'revision' ? 'R' : tipo === 'paneles' ? 'P' : tipo === 'verificacion' ? (modsDeHer(her || [])[0] || 'ficha') : 'ficha'}`);
   }catch(e){ err(e, 'No se pudo crear'); btn.disabled = false; }
 }
 
@@ -388,13 +389,16 @@ async function abrirMemoria(id, paso){
   }
   if(!esIng()) paso = 'portada';
   if(S.m.tipo === 'revision'){ if(!['revisiones','portada'].includes(paso)) return renderRevision(); return renderWS(paso); }
+  if(S.m.tipo === 'paneles') return renderWS(STEPS_PAN().some(s => s.id === paso) ? paso : 'P');
   if(S.m.tipo === 'verificacion'){ if(paso === 'R' && modsDe(S.m).includes('R')) return renderRevision(); return renderWS(STEPS_VER(S.m).some(s => s.id === paso) ? paso : 'ficha'); }
   renderWS(STEPS.some(s => s.id === paso && !s.off) ? paso : 'ficha');
 }
 // Revisión de cubierta: solo los pasos del proyecto y la página única «R» (pedido de Amo 29-oct)
+// Estructura para paneles (28-dic): ficha, revisiones, portada y la página de la estructura «P»
+const STEPS_PAN = () => [...STEPS.filter(s => ['ficha','revisiones','portada'].includes(s.id)), { id:'P', ph:'Estructura', n:'P', t:'Estructura para paneles', s:'Datos y planta por ejes' }];
 const STEPS_REV = () => [...STEPS.filter(s => ['revisiones','portada'].includes(s.id)), { id:'R', ph:'Revisión', n:'R', t:'Revisión de cubierta', s:'Correas, viento y fotos' }];
 function renderWS(cur){
-  const m = S.m, pasos = esIng() ? (m.tipo === 'revision' ? STEPS_REV() : m.tipo === 'verificacion' ? STEPS_VER(m) : STEPS) : STEPS.filter(s => s.id === 'portada');
+  const m = S.m, pasos = esIng() ? (m.tipo === 'revision' ? STEPS_REV() : m.tipo === 'paneles' ? STEPS_PAN() : m.tipo === 'verificacion' ? STEPS_VER(m) : STEPS) : STEPS.filter(s => s.id === 'portada');
   const st = estadoPaso;
   let ph = '', side = '';
   pasos.forEach(s => { if(s.ph !== ph){ ph = s.ph; side += `<div class="ph">${ph}</div>`; }
@@ -589,7 +593,8 @@ function estadoPaso(s){
   if(s.id === 'ficha') return fichaCompleta() ? 'ok' : 'wip';
   if(s.id === 'R'){ const R = S.m.anexos?.R; if(!R?.correas?.some(c => c.res)) return '';   // calculada = terminada, cumpla o no (pedido de Amo 29-oct)
     return R.correas.every(c => c.res && (typeof huellaCor !== 'function' || c.huella === huellaCor(R, c))) ? 'ok' : 'wip'; }
-  if(s.id === 'portada' && ['revision','verificacion'].includes(S.m.tipo)) return S.m.estado === 'wip' ? 'wip' : 'ok';
+  if(s.id === 'P') return estadoPanelesP();
+  if(s.id === 'portada' && ['revision','verificacion','paneles'].includes(S.m.tipo)) return S.m.estado === 'wip' ? 'wip' : 'ok';
   if(s.id === 'revisiones') return S.revs.length ? 'ok' : 'wip';
   if(s.id === 'MG') return S.m.anexos?.M ? 'wip' : '';
   if(s.id === 'FG') return S.m.anexos?.F || S.m.anexos?.G ? estadoFG() : '';
@@ -678,6 +683,7 @@ function pintarNotas(){
 // ═══ PANELES DE CADA PASO ═══
 const PANES = {
 R(){ renderRevision(); },
+P(){ panePaneles(); },
 A(){ paneAnexoA(); },
 B(){ paneAnexoB(); },
 K(){ paneCombos(); },
@@ -978,7 +984,7 @@ const ICO = {
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
   layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>' };
 const ico = k => `<svg class="ico" viewBox="0 0 24 24">${ICO[k]}</svg>`;
-const TIPO_TXT = { completo:'Diseño', revision:'Revisión de cubierta', verificacion:'Verificación', revest:'Revisión estructural' };
+const TIPO_TXT = { completo:'Diseño', revision:'Revisión de cubierta', verificacion:'Verificación', revest:'Revisión estructural', paneles:'Estructura para paneles' };
 function cerrarLateral(){ $('#sbar')?.classList.remove('open'); $$('#sbar .steps.open').forEach(n => n.classList.remove('open')); const s = $('#sbScrim'); if(s) s.hidden = true; const s2 = $('#scrim'); if(s2) s2.hidden = true; }
 function pintarLateral(){
   const sbar = $('#sbar'), slot = $('#sbSlot'), hd = $('#hdSlot'), app = $('#app');
