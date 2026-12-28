@@ -68,13 +68,33 @@ function panelesP(P, G){
     for(let q = a; q <= b; q++) if(!f[q]) return false;
     return a * paso <= VOL_RIEL + 1e-6 && (n - 1 - b) * paso <= VOL_RIEL + 1e-6; };
   const cabe = (u, v) => rielOk(u, v + dv / 4) && rielOk(u, v + 3 * dv / 4);
-  // Cada fila se llena desde el principio en el primer sitio donde el panel cabe (paso 5 cm); se prueban varios
-  // arranques de las filas y se deja el que más paneles acomoda.
-  const filas = v0 => { const out = [];
-    for(let v = v0; v <= Lv; v += dv + j) for(let u = -VOL_RIEL; u + du <= Lu + VOL_RIEL + 1e-6;){ if(cabe(u, v)){ out.push({ u, v }); u += du + j; } else u += paso; }
+  // Acomodo (28-dic, pedido de Amo): en cada sentido (X, Y) se escoge «más paneles», «centrado» o «manual».
+  // A lo largo del riel (u) manual = dónde empieza el primer panel medido desde el primer eje (negativo = vuela);
+  // perpendicular (v) manual = a cuánto del primer eje queda el primer riel. Cada fila se llena en el primer sitio
+  // donde el panel cabe (paso 5 cm); centrado corre cada fila (u) o el bloque de filas (v) a la mitad de lo que sobra.
+  const ac = d => { const o = P['ac' + d] || {}; return { modo:o.modo || 'max', d:parseFloat(String(o.d ?? '').replace(',', '.')) }; };
+  const aU = ac(enX ? 'X' : 'Y'), aV = ac(enX ? 'Y' : 'X');
+  const fila = v => { const out = []; let u = aU.modo === 'manual' && isFinite(aU.d) ? aU.d : -VOL_RIEL;
+    if(aU.modo === 'manual' && isFinite(aU.d) && !cabe(u, v)) return out;     // manual: el primer panel va donde se pidió o la fila queda vacía
+    for(; u + du <= Lu + VOL_RIEL + 1e-6;){ if(cabe(u, v)){ out.push({ u, v }); u += du + j; } else u += paso; }
+    if(aU.modo === 'centro' && out.length){ let h = 0; while(h < 4 && out.every(q => cabe(q.u + h + paso, v))) h += paso;
+      const s = Math.floor(h / 2 / paso) * paso; out.forEach(q => q.u += s); }
     return out; };
+  const filas = v0 => { const out = []; for(let v = v0; v <= Lv; v += dv + j) out.push(...fila(v)); return out; };
   let mejor = [];
-  for(let v0 = -dv / 4 + BORDE_RIEL; v0 > -dv / 4 + BORDE_RIEL - dv - j; v0 -= 0.1){ const r = filas(v0); if(r.length > mejor.length) mejor = r; }
+  const v0Ini = -dv / 4 + BORDE_RIEL;                                         // primer riel a 10 cm del primer eje
+  if(aV.modo === 'manual' && isFinite(aV.d)) mejor = filas(aV.d - dv / 4);
+  else {
+    for(let v0 = v0Ini; v0 > v0Ini - dv - j; v0 -= 0.1){ const r = filas(v0); if(r.length > mejor.length) mejor = r; }
+    if(aV.modo === 'centro' && mejor.length){                                // corre el bloque de filas a la mitad de la holgura
+      const nF = new Set(mejor.map(q => q.v.toFixed(3))).size, cnt = mejor.length;
+      const rv = mejor.flatMap(q => [q.v + dv / 4, q.v + 3 * dv / 4]), ini = Math.min(...rv), fin = Lv - Math.max(...rv);
+      const v0 = Math.min(...mejor.map(q => q.v)) + (fin - ini) / 2, r = filas(v0);
+      if(r.length >= cnt && new Set(r.map(q => q.v.toFixed(3))).size >= nF) mejor = r;
+      else { let mj = null;                                                   // si no cabe centrado exacto, el más centrado que no pierde paneles
+        for(let d = 0.05; d < dv; d += 0.05) for(const sg of [1, -1]){ const rr = filas(v0 + sg * d); if(!mj && rr.length >= cnt) mj = rr; }
+        if(mj) mejor = mj; } }
+  }
   const res = mejor.map(({ u, v }) => enX ? { x:u, y:v, dx:du, dy:dv } : { x:v, y:u, dx:dv, dy:du });
   // Holgura entre el riel de borde y la viga de borde (perpendicular a los rieles): sirve para ver si la estructura se puede acortar
   if(mejor.length){ const rv = mejor.flatMap(q => [q.v + dv / 4, q.v + 3 * dv / 4]);
@@ -132,6 +152,11 @@ function panePaneles(){
       ${sel('dirRiel', 'Los rieles van en', [['X', 'Dirección X (correas en Y)'], ['Y', 'Dirección Y (correas en X)']])}
     </div>
     <label class="chk" style="margin:6px 0 0"><input type="checkbox" id="pVerPan" ${P.verPan ? 'checked' : ''}/> Ver la configuración de paneles sobre la estructura</label>
+    ${P.verPan ? (() => { const enX = P.dirRiel !== 'Y';
+      const fila = d => { const o = P['ac' + d] || {}, u = (d === 'X') === enX, e0 = d === 'X' ? 'eje 1' : 'eje A';
+        return `<div class="f"><label>Acomodo en ${d}</label><select data-pac="${d}"><option value="max" ${(o.modo || 'max') === 'max' ? 'selected' : ''}>Más paneles</option><option value="centro" ${o.modo === 'centro' ? 'selected' : ''}>Centrado</option><option value="manual" ${o.modo === 'manual' ? 'selected' : ''}>Manual</option></select></div>
+          ${o.modo === 'manual' ? `<div class="f"><label>${u ? `Inicio del primer panel desde el ${e0} (m)` : `Primer riel desde el ${e0} (m)`}</label><input data-pacd="${d}" inputmode="decimal" value="${esc(o.d ?? '')}" placeholder="${u ? '-0.30' : '0.10'}"/><div class="hint">${u ? 'Negativo = el riel vuela antes del eje (máx. 0.50)' : 'Mínimo 0.10 m dentro de la estructura'}</div></div>` : '<div></div>'}`; };
+      return `<div class="fg g4" style="margin-top:6px">${fila('X')}${fila('Y')}</div>`; })() : ''}
     ${P.verPan ? `<div class="hint">Los paneles pueden salirse de la estructura: cada riel queda con mínimo ${BORDE_RIEL * 100} cm de estructura por fuera y vuela como máximo ${VOL_RIEL * 100} cm después del último apoyo.</div>` : ''}
     <div class="pan-lg">${ORDEN_AP.map(k => `<span><i style="background:${APOYOS_P[k].c || 'transparent'};${APOYOS_P[k].c ? '' : 'border:1.5px dashed #888'}"></i>${APOYOS_P[k].n}</span>`).join('')}
       ${P.verPan ? '<span><i style="background:#1e3a8a;opacity:.6"></i>Panel</span><span class="pan-lg-v"><i class="ri"></i>Riel</span>' : ''}
@@ -145,6 +170,7 @@ function panePaneles(){
       ${P.verPan ? (() => { const np = panelesP(P, G).length; return `<div><span>Paneles que caben</span><b>${np}</b><small>${esc(P.panel?.nombre || '')}${np ? ` · ${(np * P.panel.L * P.panel.W).toFixed(1)} m² de paneles` : ''}</small></div>`; })() : ''}
       <div><span>Correas</span><b>${G.correas.toFixed(1)} m</b><small>a máx. ${G.sMax} m (riel)</small></div></div>
       <div class="pan-ap">${ORDEN_AP.filter(k => cnt[k]).map(k => `<span>${APOYOS_P[k].n}: <b>${cnt[k]}</b>${APOYOS_P[k].det !== '—' ? ` · detalle ${APOYOS_P[k].det}` : ''}</span>`).join('')}</div>
+      ${P.verPan && !panelesP(P, G).length ? '<div class="aviso err">Con ese acomodo no cabe ningún panel: revise la medida manual (el primer riel debe quedar mínimo 0.10 m dentro de la estructura y el riel no puede volar más de 0.50 m).</div>' : ''}
       ${P.verPan ? (() => { const hp = panelesP(P, G).holgura; if(!hp) return ''; const ej = hp.enX ? ['A', letraEje(G.sy.length)] : ['1', String(G.sx.length + 1)];
         const lados = [[hp.ini, ej[0]], [hp.fin, ej[1]]].filter(([g]) => g > BORDE_RIEL + 0.3);
         return lados.length ? `<div class="aviso">${lados.map(([g, e]) => `El último riel queda a ${g.toFixed(2)} m de la viga del eje ${e}: si a ${(g - BORDE_RIEL).toFixed(2)} m hacia adentro hay muro o viga de amarre, puede correr ese eje hasta ahí y la estructura queda más pequeña (10 cm después del riel).`).join('<br>')}</div>` : ''; })() : ''}
@@ -157,6 +183,8 @@ function panePaneles(){
     guardarMemoria(); if(e.type === 'change' || ['sepX', 'sepY'].includes(k)) redibujarP(k);
   });
   if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
+  $$('[data-pac]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pac; P[k] = { ...(P[k] || {}), modo:el.value }; guardarMemoria(); panePaneles(); });
+  $$('[data-pacd]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pacd; P[k] = { ...(P[k] || {}), d:el.value }; guardarMemoria(); panePaneles(); });
   if($('#pVerPan')) $('#pVerPan').onchange = e => { P.verPan = e.target.checked; guardarMemoria(); panePaneles(); };
   if($('#pRiel')) $('#pRiel').onchange = e => { P.riel = { ...(bib.rieles[e.target.value]) }; guardarMemoria(); panePaneles(); };
   if(!ro) activarPlantaP(P);
