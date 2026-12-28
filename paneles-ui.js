@@ -285,6 +285,8 @@ function panePaneles(){
   if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
   $$('[data-pac]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pac; P[k] = { ...(P[k] || {}), modo:el.value }; guardarMemoria(); panePaneles(); });
   $$('[data-pacd]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pacd; P[k] = { ...(P[k] || {}), d:el.value }; guardarMemoria(); panePaneles(); });
+  $$('[data-pc]', pn).forEach(el => el.onchange = () => { P.cantMan = P.cantMan || {}; const v = parseFloat(String(el.value).replace(',', '.'));
+    if(v > 0) P.cantMan[el.dataset.pc] = v; else delete P.cantMan[el.dataset.pc]; guardarMemoria(); setTimeout(redibujarP, 0); });
   $$('[data-pp]', pn).forEach(el => el.onchange = () => { P.precios = P.precios || {}; const k = el.dataset.pp, v = String(el.value).replace(/[^\d]/g, '');
     if(k === 'tubo'){ P.precios.tubo = P.precios.tubo || {}; P.precios.tubo[el.dataset.pps] = v; } else P.precios[k] = v; guardarMemoria(); setTimeout(redibujarP, 0); });
   if($('#pPrecDef')) $('#pPrecDef').onclick = async () => { const b = S.cfg.biblioteca = S.cfg.biblioteca || {}; b.preciosP = precioP(P);
@@ -302,7 +304,7 @@ function panePaneles(){
 }
 // Redibuja sin perder el foco del campo que se está escribiendo
 function redibujarP(k){
-  const ae = document.activeElement, foco = ae?.dataset?.pk ? `[data-pk="${ae.dataset.pk}"]` : ae?.dataset?.ph ? `[data-ph="${ae.dataset.ph}"]` : ae?.dataset?.pp ? `[data-pp="${ae.dataset.pp}"]${ae.dataset.pps ? `[data-pps="${ae.dataset.pps}"]` : ''}` : null, pos = ae?.selectionStart;
+  const ae = document.activeElement, foco = ae?.dataset?.pk ? `[data-pk="${ae.dataset.pk}"]` : ae?.dataset?.ph ? `[data-ph="${ae.dataset.ph}"]` : ae?.dataset?.pc ? `[data-pc="${ae.dataset.pc}"]` : ae?.dataset?.pp ? `[data-pp="${ae.dataset.pp}"]${ae.dataset.pps ? `[data-pps="${ae.dataset.pps}"]` : ''}` : null, pos = ae?.selectionStart;
   panePaneles();
   if(foco){ const el = $(foco); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(e){} } }
 }
@@ -448,6 +450,7 @@ function resultadosPHTML(P, Rz){
    Platinas: base D1 250×150×9.5 / D2 200×150×9.5 y tapa (b + 20)² × 6.4 por columna; 2 anclajes por columna (⅝" D1, ½" D2). */
 const BARRA_P = 6.0, DISCO_P = 0.003;
 const perNom = x => x ? `${x.H}×${x.B}×${x.t}` : '';
+function manP(P, k){ const v = parseFloat(String(P.cantMan?.[k] ?? '').replace(',', '.')); return v > 0 ? v : null; }
 function despieceP(P, G, Rz){
   if(!Rz) return null;
   const grupos = new Map(), add = (nom, kgm, L, uso, donde = '') => { if(!nom || !(L > 0)) return;
@@ -475,9 +478,15 @@ function despieceP(P, G, Rz){
     placas[D2 ? 'D2' : 'D1']++; placas.kg += (D2 ? 0.20 : 0.25) * 0.15 * 0.0095 * 7850;
     anc[D2 ? '1/2' : '5/8'] += 2;
     if(Rz.col){ placas.tapa++; placas.kg += ((Rz.col.b + 20) / 1000) ** 2 * 0.0064 * 7850; } });
+  // Cantidades a mano (28-dic, pedido de Amo: «tiene mucho desperdicio»): `P.cantMan{'tubo<nom>': barras, a58, a12, sello, plat, mo}`; vacío = la calculada
+  const man = k => manP(P, k), ancAuto = { ...anc };
+  perfiles.forEach(p => { const v = man('tubo' + p.nom); p.nAuto = p.nBarras; if(v){ p.nBarras = Math.round(v); p.aprov = p.usado / (p.nBarras * BARRA_P); p.kg = p.nBarras * BARRA_P * p.kgm; p.man = true; p.corto = p.nBarras * BARRA_P < p.usado - 1e-6; } });
+  if(anc['5/8'] && man('a58')) anc['5/8'] = Math.round(man('a58'));
+  if(anc['1/2'] && man('a12')) anc['1/2'] = Math.round(man('a12'));
+  const nSello = man('sello') ? Math.round(man('sello')) : Rz.cols.length;
   const kgPerf = perfiles.reduce((a, p) => a + p.kg, 0);
   const kgNeto = perfiles.reduce((a, p) => a + p.usado * p.kgm, 0) + placas.kg;
-  return { perfiles, placas, anc, kgPerf, kg:kgPerf + placas.kg, kgNeto, nCol:Rz.cols.length };
+  return { perfiles, placas, anc, ancAuto, nSello, kgPerf, kg:kgPerf + placas.kg, kgNeto, nCol:Rz.cols.length };
 }
 function svgBarrasP(p){
   const W = 560, h = 14, gap = 5, n = Math.min(p.barras.length, 40), H = n * (h + gap) + 4, k = (W - 60) / BARRA_P;
@@ -489,7 +498,7 @@ function svgBarrasP(p){
 function despiecePHTML(P, Dz){
   if(!Dz || !Dz.perfiles.length) return '';
   const f = (x, d = 2) => Correas.fmt(x, d);
-  const tabla = Dz.perfiles.map(p => `<h4 class="sub">Tubo ${p.nom} · ${p.nBarras} barra${p.nBarras > 1 ? 's' : ''} de 6 m · aprovechamiento ${Math.round(p.aprov * 100)} %</h4>
+  const tabla = Dz.perfiles.map(p => `<h4 class="sub">Tubo ${p.nom} · ${p.nBarras} barra${p.nBarras > 1 ? 's' : ''} de 6 m${p.man ? ` (a mano; la app calculó ${p.nAuto})` : ''} · aprovechamiento ${Math.round(p.aprov * 100)} %</h4>${p.corto ? `<div class="aviso err">Con ${p.nBarras} barras no alcanza: las piezas suman ${Correas.fmt(p.usado, 1)} m.</div>` : ''}
     <div class="tw"><table class="t"><thead><tr><th>Pieza</th><th class="n">Largo (m)</th><th class="n">Cantidad</th><th>Dónde</th></tr></thead><tbody>
       ${p.lista.map(o => `<tr><td>${esc(o.uso)}</td><td class="n">${f(o.L)}</td><td class="n">${o.n}</td><td>${o.donde.length ? esc(o.donde.join(', ')) : '—'}</td></tr>`).join('')}
     </tbody></table></div>
@@ -504,7 +513,7 @@ function despiecePHTML(P, Dz){
       ${Dz.placas.tapa ? `<tr><td>Placa de tapa de columna (D4)</td><td>${(Dz.perfiles.find(p => /^(\d+)×\1×/.test(p.nom))?.nom || '').replace(/^(\d+).*/, (m, b) => `${+b + 20} × ${+b + 20}`)} × 6.4 mm</td><td class="n">${Dz.placas.tapa}</td></tr>` : ''}
       ${Dz.anc['5/8'] ? `<tr><td>Anclaje químico 5/8" (varilla roscada + epóxico)</td><td>hef 125 mm</td><td class="n">${Dz.anc['5/8']}</td></tr>` : ''}
       ${Dz.anc['1/2'] ? `<tr><td>Anclaje químico 1/2" (varilla roscada + epóxico)</td><td>hef 65 mm</td><td class="n">${Dz.anc['1/2']}</td></tr>` : ''}
-      <tr><td>Sello pasa-cubierta (D3)</td><td>uno por columna</td><td class="n">${Dz.nCol}</td></tr>
+      <tr><td>Sello pasa-cubierta (D3)</td><td>uno por columna</td><td class="n">${Dz.nSello}</td></tr>
     </tbody></table></div>
     <div class="pan-res" style="margin-top:10px"><div><span>Acero comprado</span><b>${f(Dz.kg, 0)} kg</b><small>tubos ${f(Dz.kgPerf, 0)} kg (barras completas) · platinas ${f(Dz.placas.kg, 0)} kg</small></div><div><span>Acero instalado</span><b>${f(Dz.kgNeto, 0)} kg</b><small>sin los sobrantes</small></div></div>
   </div>`;
@@ -523,20 +532,22 @@ function costoPHTML(P, Dz, G, ro){
 function costoFilasP(P, Dz){
   const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
   const filas = [];
-  Dz.perfiles.forEach(p => filas.push({ t:`Tubo ${p.nom}`, c:p.nBarras, u:'barra de 6 m', pu:n(pr.tubo[p.nom]), k:'tubo', s:p.nom }));
-  filas.push({ t:'Platinas (placas base y de tapa)', c:Math.ceil(Dz.placas.kg), u:'kg', pu:n(pr.plat), k:'plat' });
-  if(Dz.anc['5/8']) filas.push({ t:'Anclaje químico 5/8"', c:Dz.anc['5/8'], u:'und', pu:n(pr.a58), k:'a58' });
-  if(Dz.anc['1/2']) filas.push({ t:'Anclaje químico 1/2"', c:Dz.anc['1/2'], u:'und', pu:n(pr.a12), k:'a12' });
-  filas.push({ t:'Sello pasa-cubierta', c:Dz.nCol, u:'und', pu:n(pr.sello), k:'sello' });
-  filas.push({ t:'Fabricación, pintura y montaje (acero instalado)', c:Math.round(Dz.kgNeto), u:'kg', pu:n(pr.mo), k:'mo' });
+  const mc = (k, auto) => manP(P, k) ?? auto;
+  Dz.perfiles.forEach(p => filas.push({ t:`Tubo ${p.nom}`, c:p.nBarras, auto:p.nAuto, ck:'tubo' + p.nom, corto:p.corto, usado:p.usado, u:'barra de 6 m', pu:n(pr.tubo[p.nom]), k:'tubo', s:p.nom }));
+  filas.push({ t:'Platinas (placas base y de tapa)', c:mc('plat', Math.ceil(Dz.placas.kg)), auto:Math.ceil(Dz.placas.kg), ck:'plat', u:'kg', pu:n(pr.plat), k:'plat' });
+  if(Dz.anc['5/8']) filas.push({ t:'Anclaje químico 5/8"', c:Dz.anc['5/8'], auto:Dz.ancAuto['5/8'], ck:'a58', u:'und', pu:n(pr.a58), k:'a58' });
+  if(Dz.anc['1/2']) filas.push({ t:'Anclaje químico 1/2"', c:Dz.anc['1/2'], auto:Dz.ancAuto['1/2'], ck:'a12', u:'und', pu:n(pr.a12), k:'a12' });
+  filas.push({ t:'Sello pasa-cubierta', c:Dz.nSello, auto:Dz.nCol, ck:'sello', u:'und', pu:n(pr.sello), k:'sello' });
+  filas.push({ t:'Fabricación, pintura y montaje (acero instalado)', c:mc('mo', Math.round(Dz.kgNeto)), auto:Math.round(Dz.kgNeto), ck:'mo', u:'kg', pu:n(pr.mo), k:'mo' });
+  filas.forEach(r => r.man = manP(P, r.ck) != null);
   const tot = filas.reduce((a, r) => a + (isFinite(r.pu) ? r.c * r.pu : 0), 0), falta = filas.filter(r => !isFinite(r.pu)).length;
   return { filas, tot, falta, pr };
 }
 function costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr){
   return `<div class="card"><div class="ct">⑦ Costo</div>
-    <p class="hint" style="margin:0 0 6px">Escriba los precios unitarios. Los vacíos no se suman.</p>
+    <p class="hint" style="margin:0 0 6px">Escriba los precios unitarios (los vacíos no se suman). Puede corregir cualquier cantidad: en gris la que calcula la app; la que usted escriba queda en morado.</p>
     <div class="tw"><table class="t"><thead><tr><th>Concepto</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Precio unitario</th><th class="n">Subtotal</th></tr></thead><tbody>
-      ${filas.map(r => `<tr><td>${r.t}</td><td class="n">${r.c}</td><td>${r.u}</td><td class="n">${inp(r.k, r.k === 'tubo' ? pr.tubo[r.s] : pr[r.k], r.s)}</td><td class="n">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
+      ${filas.map(r => `<tr><td>${r.t}${r.corto ? `<div class="hint" style="color:#b91c1c">No alcanza: las piezas suman ${Correas.fmt(r.usado, 1)} m (${Math.ceil(r.usado / BARRA_P)} barras como mínimo)</div>` : ''}</td><td class="n"><input data-pc="${esc(r.ck)}" inputmode="decimal" value="${r.man ? r.c : ''}" placeholder="${r.auto}" class="pan-cm${r.man ? ' man' : ''}" ${ro}/></td><td style="white-space:nowrap">${r.u}</td><td class="n">${inp(r.k, r.k === 'tubo' ? pr.tubo[r.s] : pr[r.k], r.s)}</td><td class="n">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="pan-res" style="margin-top:10px">
       <div><span>Total</span><b>${$$f(tot)}</b>${falta ? `<small>faltan ${falta} precio${falta > 1 ? 's' : ''}</small>` : ''}</div>
@@ -643,7 +654,7 @@ async function memoriaPHTML(){
       ${Dz.placas.D1 ? `<tr><td>Placa base D1 250 × 150 × 9.5 mm</td><td class="c">${Dz.placas.D1}</td></tr>` : ''}${Dz.placas.D2 ? `<tr><td>Placa base D2 200 × 150 × 9.5 mm</td><td class="c">${Dz.placas.D2}</td></tr>` : ''}
       ${Dz.placas.tapa ? `<tr><td>Placa de tapa ${Rz.col.b + 20} × ${Rz.col.b + 20} × 6.4 mm</td><td class="c">${Dz.placas.tapa}</td></tr>` : ''}
       ${Dz.anc['5/8'] ? `<tr><td>Anclaje químico 5/8", hef 125 mm</td><td class="c">${Dz.anc['5/8']}</td></tr>` : ''}${Dz.anc['1/2'] ? `<tr><td>Anclaje químico 1/2", hef 65 mm</td><td class="c">${Dz.anc['1/2']}</td></tr>` : ''}
-      <tr><td>Sello pasa-cubierta</td><td class="c">${Dz.nCol}</td></tr>
+      <tr><td>Sello pasa-cubierta</td><td class="c">${Dz.nSello}</td></tr>
       <tr class="tot"><td>Acero instalado / comprado</td><td class="c">${fR(Dz.kgNeto, 0)} kg / ${fR(Dz.kg, 0)} kg (${fR(Dz.kgNeto / G.area, 1)} kg/m²)</td></tr></tbody></table>${tcap('Resumen de materiales.')}`;
     if(P.memCosto){ const { filas, tot, falta } = costoFilasP(P, Dz), $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
       h += `<h4>Presupuesto de la estructura</h4><table class="ax-tb"><thead><tr><th>Concepto</th><th>Cantidad</th><th>Unidad</th><th>Precio unitario</th><th>Subtotal</th></tr></thead><tbody>
