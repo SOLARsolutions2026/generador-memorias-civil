@@ -287,7 +287,7 @@ function panePaneles(){
   $$('[data-pacd]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pacd; P[k] = { ...(P[k] || {}), d:el.value }; guardarMemoria(); panePaneles(); });
   $$('[data-pc]', pn).forEach(el => el.onchange = () => { P.cantMan = P.cantMan || {}; const v = parseFloat(String(el.value).replace(',', '.'));
     if(v > 0) P.cantMan[el.dataset.pc] = v; else delete P.cantMan[el.dataset.pc]; guardarMemoria(); setTimeout(redibujarP, 0); });
-  $$('[data-pp]', pn).forEach(el => el.onchange = () => { P.precios = P.precios || {}; const k = el.dataset.pp, v = String(el.value).replace(/[^\d]/g, '');
+  $$('[data-pp]', pn).forEach(el => el.onchange = () => { P.precios = P.precios || {}; const k = el.dataset.pp, v = /^p(A|I|U|Iva)$/.test(k) ? String(el.value).replace(',', '.').replace(/[^\d.]/g, '') : String(el.value).replace(/[^\d]/g, '');
     if(k === 'tubo'){ P.precios.tubo = P.precios.tubo || {}; P.precios.tubo[el.dataset.pps] = v; } else P.precios[k] = v; guardarMemoria(); setTimeout(redibujarP, 0); });
   if($('#pPrecDef')) $('#pPrecDef').onclick = async () => { const b = S.cfg.biblioteca = S.cfg.biblioteca || {}; b.preciosP = precioP(P);
     try{ if(typeof guardarBiblioteca === 'function') await guardarBiblioteca(); toast('Precios guardados como precios por defecto.'); }catch(e){ toast('No se pudieron guardar los precios.'); } };
@@ -525,9 +525,9 @@ function costoPHTML(P, Dz, G, ro){
   const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
   const $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
   const inp = (k, v, sub) => `<input data-pp="${k}" ${sub ? `data-pps="${esc(sub)}"` : ''} inputmode="numeric" value="${esc(v ?? '')}" placeholder="$" ${ro} style="max-width:130px;text-align:right"/>`;
-  const { filas, tot, falta } = costoFilasP(P, Dz);
+  const { filas, tot, falta, directo, aiu } = costoFilasP(P, Dz);
   const np = P.verPan ? panelesP(P, G).length : 0;
-  return costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr);
+  return costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr, directo, aiu);
 }
 function costoFilasP(P, Dz){
   const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
@@ -538,19 +538,31 @@ function costoFilasP(P, Dz){
   if(Dz.anc['5/8']) filas.push({ t:'Anclaje químico 5/8"', c:Dz.anc['5/8'], auto:Dz.ancAuto['5/8'], ck:'a58', u:'und', pu:n(pr.a58), k:'a58' });
   if(Dz.anc['1/2']) filas.push({ t:'Anclaje químico 1/2"', c:Dz.anc['1/2'], auto:Dz.ancAuto['1/2'], ck:'a12', u:'und', pu:n(pr.a12), k:'a12' });
   filas.push({ t:'Sello pasa-cubierta', c:Dz.nSello, auto:Dz.nCol, ck:'sello', u:'und', pu:n(pr.sello), k:'sello' });
+  filas.push({ t:'Registros en el cielo raso (acceso a los apoyos en los muros)', c:mc('reg', Dz.nCol), auto:Dz.nCol, ck:'reg', u:'und', pu:n(pr.reg), k:'reg' });
   filas.push({ t:'Fabricación, pintura y montaje (acero instalado)', c:mc('mo', Math.round(Dz.kgNeto)), auto:Math.round(Dz.kgNeto), ck:'mo', u:'kg', pu:n(pr.mo), k:'mo' });
   filas.forEach(r => r.man = manP(P, r.ck) != null);
-  const tot = filas.reduce((a, r) => a + (isFinite(r.pu) ? r.c * r.pu : 0), 0), falta = filas.filter(r => !isFinite(r.pu)).length;
-  return { filas, tot, falta, pr };
+  const directo = filas.reduce((a, r) => a + (isFinite(r.pu) ? r.c * r.pu : 0), 0), falta = filas.filter(r => !isFinite(r.pu)).length;
+  // AIU (28-dic, pedido de Amo): porcentajes sobre el costo directo; IVA solo sobre la utilidad (vacío = no se cobra)
+  const pc = k => { const x = parseFloat(String(pr[k] ?? '').replace(',', '.')); return isFinite(x) && x > 0 ? x : 0; };
+  const aiu = { pA:pc('pA'), pI:pc('pI'), pU:pc('pU'), pIva:pc('pIva') };
+  aiu.A = directo * aiu.pA / 100; aiu.I = directo * aiu.pI / 100; aiu.U = directo * aiu.pU / 100; aiu.iva = aiu.U * aiu.pIva / 100;
+  const tot = directo + aiu.A + aiu.I + aiu.U + aiu.iva;
+  return { filas, directo, aiu, tot, falta, pr };
 }
-function costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr){
+function costoHTMLde(filas, tot, falta, np, G, inp, $$f, ro, pr, directo, aiu){
+  const pIn = (k, l) => `<tr><td>${l}</td><td class="n"><input data-pp="${k}" inputmode="decimal" value="${esc(pr[k] ?? '')}" placeholder="%" ${ro} class="pan-cm"/> %</td><td class="n">${$$f({ pA:aiu.A, pI:aiu.I, pU:aiu.U, pIva:aiu.iva }[k])}</td></tr>`;
   return `<div class="card"><div class="ct">⑦ Costo</div>
     <p class="hint" style="margin:0 0 6px">Escriba los precios unitarios (los vacíos no se suman). Puede corregir cualquier cantidad: en gris la que calcula la app; la que usted escriba queda en morado.</p>
     <div class="tw"><table class="t"><thead><tr><th>Concepto</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Precio unitario</th><th class="n">Subtotal</th></tr></thead><tbody>
       ${filas.map(r => `<tr><td>${r.t}${r.corto ? `<div class="hint" style="color:#b91c1c">No alcanza: las piezas suman ${Correas.fmt(r.usado, 1)} m (${Math.ceil(r.usado / BARRA_P)} barras como mínimo)</div>` : ''}</td><td class="n"><input data-pc="${esc(r.ck)}" inputmode="decimal" value="${r.man ? r.c : ''}" placeholder="${r.auto}" class="pan-cm${r.man ? ' man' : ''}" ${ro}/></td><td style="white-space:nowrap">${r.u}</td><td class="n">${inp(r.k, r.k === 'tubo' ? pr.tubo[r.s] : pr[r.k], r.s)}</td><td class="n">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
+      <tr class="pan-tot"><td colspan="4">Costo directo</td><td class="n"><b>${$$f(directo)}</b></td></tr>
+    </tbody></table></div>
+    <h4 class="sub">AIU</h4>
+    <div class="tw"><table class="t pan-aiu"><thead><tr><th>Concepto</th><th class="n">Porcentaje</th><th class="n">Valor</th></tr></thead><tbody>
+      ${pIn('pA', 'Administración (sobre el costo directo)')}${pIn('pI', 'Imprevistos (sobre el costo directo)')}${pIn('pU', 'Utilidad (sobre el costo directo)')}${pIn('pIva', 'IVA sobre la utilidad')}
     </tbody></table></div>
     <div class="pan-res" style="margin-top:10px">
-      <div><span>Total</span><b>${$$f(tot)}</b>${falta ? `<small>faltan ${falta} precio${falta > 1 ? 's' : ''}</small>` : ''}</div>
+      <div><span>Total con AIU</span><b>${$$f(tot)}</b>${falta ? `<small>faltan ${falta} precio${falta > 1 ? 's' : ''}</small>` : ''}</div>
       <div><span>Por m² de planta</span><b>${$$f(tot / G.area)}</b></div>
       ${np ? `<div><span>Por panel</span><b>${$$f(tot / np)}</b><small>${np} paneles</small></div>` : ''}</div>
     ${ro ? '' : '<button class="btn sec sm" id="pPrecDef" type="button" style="margin-top:8px">Guardar estos precios como precios por defecto</button><div class="hint">Así las próximas estructuras arrancan con ellos (cada memoria puede cambiarlos).</div>'}
@@ -656,10 +668,13 @@ async function memoriaPHTML(){
       ${Dz.anc['5/8'] ? `<tr><td>Anclaje químico 5/8", hef 125 mm</td><td class="c">${Dz.anc['5/8']}</td></tr>` : ''}${Dz.anc['1/2'] ? `<tr><td>Anclaje químico 1/2", hef 65 mm</td><td class="c">${Dz.anc['1/2']}</td></tr>` : ''}
       <tr><td>Sello pasa-cubierta</td><td class="c">${Dz.nSello}</td></tr>
       <tr class="tot"><td>Acero instalado / comprado</td><td class="c">${fR(Dz.kgNeto, 0)} kg / ${fR(Dz.kg, 0)} kg (${fR(Dz.kgNeto / G.area, 1)} kg/m²)</td></tr></tbody></table>${tcap('Resumen de materiales.')}`;
-    if(P.memCosto){ const { filas, tot, falta } = costoFilasP(P, Dz), $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
+    if(P.memCosto){ const { filas, tot, falta, directo, aiu } = costoFilasP(P, Dz), $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
       h += `<h4>Presupuesto de la estructura</h4><table class="ax-tb"><thead><tr><th>Concepto</th><th>Cantidad</th><th>Unidad</th><th>Precio unitario</th><th>Subtotal</th></tr></thead><tbody>
         ${filas.map(r => `<tr><td>${r.t}</td><td class="c">${r.c}</td><td>${r.u}</td><td class="c">${$$f(r.pu)}</td><td class="c">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
-        <tr class="tot"><td colspan="4">Total${falta ? ` (faltan ${falta} precio${falta > 1 ? 's' : ''})` : ''}</td><td class="c">${$$f(tot)}</td></tr></tbody></table>${tcap('Presupuesto.')}
+        <tr class="tot"><td colspan="4">Costo directo${falta ? ` (faltan ${falta} precio${falta > 1 ? 's' : ''})` : ''}</td><td class="c">${$$f(directo)}</td></tr>
+        ${[['A', 'pA', 'Administración'], ['I', 'pI', 'Imprevistos'], ['U', 'pU', 'Utilidad']].filter(x => aiu[x[1]]).map(x => `<tr><td colspan="4">${x[2]} (${Correas.fmt(aiu[x[1]], 1)} %)</td><td class="c">${$$f(aiu[x[0]])}</td></tr>`).join('')}
+        ${aiu.pIva ? `<tr><td colspan="4">IVA sobre la utilidad (${Correas.fmt(aiu.pIva, 0)} %)</td><td class="c">${$$f(aiu.iva)}</td></tr>` : ''}
+        <tr class="tot"><td colspan="4">Total</td><td class="c">${$$f(tot)}</td></tr></tbody></table>${tcap('Presupuesto.')}
         <p>Valor por m² de planta: ${$$f(tot / G.area)}${np ? ` · por panel: ${$$f(tot / np)} (${np} paneles)` : ''}.</p>`; }
     h += '</section>';
   }
