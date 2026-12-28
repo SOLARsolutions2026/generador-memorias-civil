@@ -135,29 +135,37 @@ function panePaneles(){
   const muros = G.ok ? G.nudos.filter(n => n.t === 'muro') : [];
   const vP = G.ok ? G.vigas.filter(v => v.per).reduce((a, v) => a + v.L, 0) : 0, vI = G.ok ? G.vigas.filter(v => !v.per).reduce((a, v) => a + v.L, 0) : 0;
   pane(`
-  <div class="card"><div class="ct">Datos de la estructura</div>
+  <div class="card"><div class="ct">① Sitio y alturas</div>
     <div class="fg g4">
       ${sel('V', 'Velocidad básica del viento', AnexoA.VELOCIDADES.map(v => [v, `${v} m/s (${Math.round(v * 3.6 / 10) * 10} km/h)`]), { h:'NSR-10 Figura B.6.4-1, según el municipio' })}
       ${inp('He', 'Altura de la cubierta existente (m)', { n:1, h:'Sobre el terreno, en el punto más alto' })}
       ${inp('h', 'Altura de las columnas (m)', { n:1, h:'Sobre la lámina: 0.3 a 1.2 m' })}
       ${inp('th', 'Pendiente de los paneles (°)', { n:1 })}
-      <div class="f"><label>Panel solar</label><select id="pPanel" ${ro}>${(bib.paneles || []).map((p, i) => `<option value="${i}" ${p.nombre === P.panel?.nombre ? 'selected' : ''}>${esc(p.nombre)} — ${p.peso} kg</option>`).join('')}</select></div>
-      <div class="f"><label>Riel de montaje</label><select id="pRiel" ${ro}>${(bib.rieles || []).map((r, i) => `<option value="${i}" ${r.nombre === P.riel?.nombre ? 'selected' : ''}>${esc(r.nombre)} — apoyo cada ${r.luzMax || '?'} m</option>`).join('')}</select></div>
     </div></div>
 
-  <div class="card"><div class="ct">Planta por ejes</div>
-    <div class="fg g3">
+  <div class="card"><div class="ct">② Medidas de la estructura</div>
+    <div class="fg g2">
       ${inp('sepX', 'Separaciones entre ejes en X (m)', { ph:'3x2.5, 2.0', h:'«3x2.5» = tres vanos de 2.5 m; separe con comas y use punto para decimales' })}
-      ${inp('sepY', 'Separaciones entre ejes en Y (m)', { ph:'5, 4' })}
+      ${inp('sepY', 'Separaciones entre ejes en Y (m)', { ph:'5, 4', h:'Los ejes son los muros o vigas de amarre donde se apoyan las columnas' })}
+    </div></div>
+
+  <div class="card"><div class="ct">③ Paneles</div>
+    <div class="fg g3">
+      <div class="f"><label>Panel solar</label><select id="pPanel" ${ro}>${(bib.paneles || []).map((p, i) => `<option value="${i}" ${p.nombre === P.panel?.nombre ? 'selected' : ''}>${esc(p.nombre)} — ${p.peso} kg</option>`).join('')}</select></div>
+      <div class="f"><label>Riel de montaje</label><select id="pRiel" ${ro}>${(bib.rieles || []).map((r, i) => `<option value="${i}" ${r.nombre === P.riel?.nombre ? 'selected' : ''}>${esc(r.nombre)} — apoyo cada ${r.luzMax || '?'} m</option>`).join('')}</select></div>
       ${sel('dirRiel', 'Los rieles van en', [['X', 'Dirección X (correas en Y)'], ['Y', 'Dirección Y (correas en X)']])}
     </div>
-    <label class="chk" style="margin:6px 0 0"><input type="checkbox" id="pVerPan" ${P.verPan ? 'checked' : ''}/> Ver la configuración de paneles sobre la estructura</label>
+    <h4 class="sub">Organización de los paneles</h4>
+    <label class="chk" style="margin:2px 0 0"><input type="checkbox" id="pVerPan" ${P.verPan ? 'checked' : ''}/> Ver la configuración de paneles sobre la estructura</label>
     ${P.verPan ? (() => { const enX = P.dirRiel !== 'Y';
       const fila = d => { const o = P['ac' + d] || {}, u = (d === 'X') === enX, e0 = d === 'X' ? 'eje 1' : 'eje A';
         return `<div class="f"><label>Acomodo en ${d}</label><select data-pac="${d}"><option value="max" ${(o.modo || 'max') === 'max' ? 'selected' : ''}>Más paneles</option><option value="centro" ${o.modo === 'centro' ? 'selected' : ''}>Centrado</option><option value="manual" ${o.modo === 'manual' ? 'selected' : ''}>Manual</option></select></div>
           ${o.modo === 'manual' ? `<div class="f"><label>${u ? `Inicio del primer panel desde el ${e0} (m)` : `Primer riel desde el ${e0} (m)`}</label><input data-pacd="${d}" inputmode="decimal" value="${esc(o.d ?? '')}" placeholder="${u ? '-0.30' : '0.10'}"/><div class="hint">${u ? 'Negativo = el riel vuela antes del eje (máx. 0.50)' : 'Mínimo 0.10 m dentro de la estructura'}</div></div>` : '<div></div>'}`; };
       return `<div class="fg g4" style="margin-top:6px">${fila('X')}${fila('Y')}</div>`; })() : ''}
-    ${P.verPan ? `<div class="hint">Los paneles pueden salirse de la estructura: cada riel queda con mínimo ${BORDE_RIEL * 100} cm de estructura por fuera y vuela como máximo ${VOL_RIEL * 100} cm después del último apoyo.</div>` : ''}
+    ${P.verPan ? `<div class="hint">Los paneles pueden salirse de la estructura: cada riel queda con mínimo ${BORDE_RIEL * 100} cm de estructura por fuera y vuela como máximo ${VOL_RIEL * 100} cm después del último apoyo.</div>` : '<div class="hint">Márquela para ver los paneles en la planta y escoger cómo se acomodan en cada sentido.</div>'}
+  </div>
+
+  <div class="card"><div class="ct">④ Planta y apoyos de las columnas</div>
     <div class="pan-lg">${ORDEN_AP.map(k => `<span><i style="background:${APOYOS_P[k].c || 'transparent'};${APOYOS_P[k].c ? '' : 'border:1.5px dashed #888'}"></i>${APOYOS_P[k].n}</span>`).join('')}
       ${P.verPan ? '<span><i style="background:#1e3a8a;opacity:.6"></i>Panel</span><span class="pan-lg-v"><i class="ri"></i>Riel</span>' : ''}
       <span class="pan-lg-v"><i class="vp"></i>Viga de perímetro</span><span class="pan-lg-v"><i class="vi"></i>Viga interior</span><span class="pan-lg-v"><i class="co"></i>Correa</span></div>
