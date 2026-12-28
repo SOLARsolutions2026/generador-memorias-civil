@@ -275,7 +275,8 @@ function panePaneles(){
         ${inp('tCanal', 'Espesor del fondo de las vigas canal (cm)', { n:1, ph:'10', h:'Mínimo 10 cm para el detalle D2' })}
       </div>` : ''}
   </div>
-  ${resultadosPHTML(P, Rz)}`);
+  ${resultadosPHTML(P, Rz)}
+  ${(() => { let Dz = null; try{ Dz = despieceP(P, G, Rz); }catch(e){ console.error(e); } return despiecePHTML(P, Dz) + costoPHTML(P, Dz, G, ro); })()}`);
   const pn = $('#pane');
   $$('[data-pk]', pn).forEach(el => el.onchange = el.oninput = e => {
     const k = el.dataset.pk, v = el.value; P[k] = ['V', 'h', 'He', 'th', 'thC', 'lConf', 'MnAm', 'tCanal'].includes(k) ? (parseFloat(String(v).replace(',', '.')) || v) : v;
@@ -284,6 +285,10 @@ function panePaneles(){
   if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
   $$('[data-pac]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pac; P[k] = { ...(P[k] || {}), modo:el.value }; guardarMemoria(); panePaneles(); });
   $$('[data-pacd]', pn).forEach(el => el.onchange = () => { const k = 'ac' + el.dataset.pacd; P[k] = { ...(P[k] || {}), d:el.value }; guardarMemoria(); panePaneles(); });
+  $$('[data-pp]', pn).forEach(el => el.onchange = () => { P.precios = P.precios || {}; const k = el.dataset.pp, v = String(el.value).replace(/[^\d]/g, '');
+    if(k === 'tubo'){ P.precios.tubo = P.precios.tubo || {}; P.precios.tubo[el.dataset.pps] = v; } else P.precios[k] = v; guardarMemoria(); setTimeout(redibujarP, 0); });
+  if($('#pPrecDef')) $('#pPrecDef').onclick = async () => { const b = S.cfg.biblioteca = S.cfg.biblioteca || {}; b.preciosP = precioP(P);
+    try{ if(typeof guardarBiblioteca === 'function') await guardarBiblioteca(); toast('Precios guardados como precios por defecto.'); }catch(e){ toast('No se pudieron guardar los precios.'); } };
   if($('#pCorte')) $('#pCorte').onchange = e => { P.corteEje = e.target.value; guardarMemoria(); panePaneles(); };
   $$('[data-ph]', pn).forEach(el => el.onchange = () => { P.hMan = P.hMan || {}; const v = parseFloat(String(el.value).replace(',', '.'));
     if(v > 0) P.hMan[el.dataset.ph] = v; else delete P.hMan[el.dataset.ph]; P.altAbierta = true; guardarMemoria(); setTimeout(redibujarP, 0); });
@@ -295,7 +300,7 @@ function panePaneles(){
 }
 // Redibuja sin perder el foco del campo que se está escribiendo
 function redibujarP(k){
-  const ae = document.activeElement, foco = ae?.dataset?.pk ? `[data-pk="${ae.dataset.pk}"]` : ae?.dataset?.ph ? `[data-ph="${ae.dataset.ph}"]` : null, pos = ae?.selectionStart;
+  const ae = document.activeElement, foco = ae?.dataset?.pk ? `[data-pk="${ae.dataset.pk}"]` : ae?.dataset?.ph ? `[data-ph="${ae.dataset.ph}"]` : ae?.dataset?.pp ? `[data-pp="${ae.dataset.pp}"]${ae.dataset.pps ? `[data-pps="${ae.dataset.pps}"]` : ''}` : null, pos = ae?.selectionStart;
   panePaneles();
   if(foco){ const el = $(foco); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(e){} } }
 }
@@ -359,17 +364,20 @@ function calcP(P, G){
   // ── tramos de viga entre nudos con columna (por eje); portantes = perpendiculares a las correas
   const conCol = new Set(G.nudos.filter(n => n.t !== 'sin').map(n => n.id)), idN = (i, j) => `${letraEje(j)}-${i + 1}`;
   const tramos = [];
+  // Un tramo que termina en un nudo «sin columna» al final de la línea (o antes de un hueco) se apoya en la viga que llega ahí (`sobreViga`)
   const recorrer = (dir) => { const nL = dir === 'X' ? G.Y.length : G.X.length, nS = dir === 'X' ? G.sx.length : G.sy.length;
-    for(let k = 0; k < nL; k++){ let ini = null, L = 0, trib = 0, n0 = 0;
+    for(let k = 0; k < nL; k++){ let ini = null, L = 0, trib = 0, n0 = 0, per = false, ult = null;
+      const cerrar = (b, sobre) => { if(ini !== null && L > 0) tramos.push({ dir, eje:dir === 'X' ? letraEje(k) : String(k + 1), a:dir === 'X' ? idN(ini, k) : idN(k, ini), b, L, trib, per, nSeg:n0, sobreViga:!!sobre }); ini = null; L = 0; trib = 0; n0 = 0; per = false; };
       for(let q = 0; q < nS; q++){
         const v = G.vigas.find(b => b.dir === dir && (dir === 'X' ? b.j === k && b.i === q : b.i === k && b.j === q));
-        if(!v){ ini = null; L = 0; trib = 0; continue; }
-        if(ini === null){ ini = q; L = 0; trib = 0; n0 = 0; }
+        if(!v){ cerrar(ult, true); continue; }
+        if(ini === null) ini = q;
         const tA = dir === 'X' ? ((G.on(q, k - 1) ? G.sy[k - 1] / 2 : 0) + (G.on(q, k) ? G.sy[k] / 2 : 0)) : ((G.on(k - 1, q) ? G.sx[k - 1] / 2 : 0) + (G.on(k, q) ? G.sx[k] / 2 : 0));
-        L += v.L; trib = Math.max(trib, tA); n0++;
-        const fin = dir === 'X' ? idN(q + 1, k) : idN(k, q + 1);
-        if(conCol.has(fin)){ tramos.push({ dir, eje:dir === 'X' ? letraEje(k) : String(k + 1), a:dir === 'X' ? idN(ini, k) : idN(k, ini), b:fin, L, trib, per:v.per, nSeg:n0 }); ini = null; }
-      } } };
+        L += v.L; trib = Math.max(trib, tA); n0++; per = per || v.per;
+        const fin = dir === 'X' ? idN(q + 1, k) : idN(k, q + 1); ult = fin;
+        if(conCol.has(fin)) cerrar(fin);
+      }
+      cerrar(ult, true); } };
   recorrer('X'); recorrer('Y');
   const dirPort = enX ? 'X' : 'Y';                                       // correas en Y cuando los rieles van en X → las portantes van en X
   const port = tramos.filter(t => t.dir === dirPort), bord = tramos.filter(t => t.dir !== dirPort);
@@ -402,7 +410,7 @@ function calcP(P, G){
   // ── kilos de acero
   const mCorr = corr.reduce((a, c) => a + c.L * c.nInt, 0), mPort = port.reduce((a, t) => a + t.L, 0), mBord = bord.reduce((a, t) => a + t.L, 0);
   const kg = (cr ? cr.kg * mCorr : 0) + (vp ? vp.kg * mPort : 0) + (vb ? vb.kg * mBord : 0) + (col ? col.kg * cols.reduce((a, c) => a + c.hc + 0.1, 0) : 0);
-  return { cr, Lc, sc, vp, vb, port, bord, col, cols, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h, hMin:pd.hMin, hMax:pd.hMax,
+  return { cr, Lc, sc, vp, vb, port, bord, col, cols, corr, qD, pP, pS, mCorr, mPort, mBord, kg, kgm2:kg / G.area, th, h, hMin:pd.hMin, hMax:pd.hMax,
     LvMax:{ p:port.length ? Math.max(...port.map(t => t.L)) : 0, b:bord.length ? Math.max(...bord.map(t => t.L)) : 0 } };
 }
 function resultadosPHTML(P, Rz){
@@ -428,5 +436,102 @@ function resultadosPHTML(P, Rz){
         <td class="n">${c.Mam != null ? `${f(c.Mam, 1)} / ${f(Correas.num(P.MnAm, 7.5), 1)}` : '—'}</td><td>${c.ok ? '<span class="estado ok">Cumple</span>' : `<span class="estado no">No cumple</span><div class="hint">${esc(c.nota)}</div>`}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="hint">Anclajes: D1 = 2 anclajes químicos de 5/8" a 125 mm en la viga de amarre · D2 = 2 de 1/2" a 65 mm en el fondo de la canal (concreto de 21 MPa fisurado). La viga de amarre se revisa con el jalón en la mitad del tramo entre columnas de confinamiento: M = Tu·Lc/4.</div>
+  </div>`;
+}
+
+/* ═══ Etapa 3 (28-dic): despiece en barras de 6 m y costo ═══
+   Piezas a ejes (centro a centro; en taller se descuenta lo que pida el detalle): correas interiores de cada recuadro,
+   tramos de vigas entre columnas (si pasan de la barra se parten en partes iguales con empalme D6), columnas con su altura.
+   Corte: primero las piezas más largas, cada una en la barra que menos sobrante deje (ajuste óptimo), con 3 mm de disco.
+   Platinas: base D1 250×150×9.5 / D2 200×150×9.5 y tapa (b + 20)² × 6.4 por columna; 2 anclajes por columna (⅝" D1, ½" D2). */
+const BARRA_P = 6.0, DISCO_P = 0.003;
+const perNom = x => x ? `${x.H}×${x.B}×${x.t}` : '';
+function despieceP(P, G, Rz){
+  if(!Rz) return null;
+  const grupos = new Map(), add = (nom, kgm, L, uso, donde = '') => { if(!nom || !(L > 0)) return;
+    if(!grupos.has(nom)) grupos.set(nom, { nom, kgm, piezas:[] });
+    const n = L > BARRA_P ? Math.ceil(L / (BARRA_P - DISCO_P)) : 1;
+    for(let i = 0; i < n; i++) grupos.get(nom).piezas.push({ L:Math.round(L / n * 1000) / 1000, uso:n > 1 ? `${uso} (parte de ${n}, empalme D6)` : uso, donde }); };
+  const corr = Rz.corr || [];
+  corr.forEach(c => { for(let k = 0; k < c.nInt; k++) add(perNom(Rz.cr), Rz.cr?.kg, c.L, 'Correa'); });
+  Rz.port.forEach(t => add(perNom(Rz.vp), Rz.vp?.kg, t.L, 'Viga portante', `eje ${t.eje}`));
+  Rz.bord.forEach(t => add(perNom(Rz.vb), Rz.vb?.kg, t.L, 'Viga de borde', `eje ${t.eje}`));
+  if(Rz.col) Rz.cols.forEach(c => add(`${Rz.col.b}×${Rz.col.b}×${Rz.col.t}`, Rz.col.kg, Math.round(c.hc * 100) / 100, 'Columna', c.id));
+  const perfiles = [...grupos.values()].map(g => {
+    const orden = [...g.piezas].sort((a, b) => b.L - a.L), barras = [];
+    for(const p of orden){ let mejor = null;
+      for(const b of barras){ const libre = BARRA_P - b.usado - (b.cortes.length ? DISCO_P : 0); if(libre >= p.L - 1e-9 && (!mejor || libre < mejor.libre)) mejor = { b, libre }; }
+      if(mejor){ mejor.b.usado += p.L + (mejor.b.cortes.length ? DISCO_P : 0); mejor.b.cortes.push(p); } else barras.push({ usado:p.L, cortes:[p] }); }
+    const usado = g.piezas.reduce((a, p) => a + p.L, 0), lista = new Map();
+    g.piezas.forEach(p => { const k = `${p.L.toFixed(2)}|${p.uso}`, o = lista.get(k) || { L:p.L, uso:p.uso, n:0, donde:[] };
+      o.n++; if(p.donde && !o.donde.includes(p.donde)) o.donde.push(p.donde); lista.set(k, o); });
+    return { ...g, barras, nBarras:barras.length, usado, aprov:usado / (barras.length * BARRA_P), kg:barras.length * BARRA_P * g.kgm, lista:[...lista.values()].sort((a, b) => b.L - a.L),
+      sobras:barras.map(b => BARRA_P - b.usado - DISCO_P * (b.cortes.length - 1)).filter(x => x >= 0.30) };
+  });
+  const placas = { D1:0, D2:0, tapa:0, kg:0 }, anc = { '5/8':0, '1/2':0 };
+  Rz.cols.forEach(c => { const D2 = c.t === 'canal';
+    placas[D2 ? 'D2' : 'D1']++; placas.kg += (D2 ? 0.20 : 0.25) * 0.15 * 0.0095 * 7850;
+    anc[D2 ? '1/2' : '5/8'] += 2;
+    if(Rz.col){ placas.tapa++; placas.kg += ((Rz.col.b + 20) / 1000) ** 2 * 0.0064 * 7850; } });
+  const kgPerf = perfiles.reduce((a, p) => a + p.kg, 0);
+  const kgNeto = perfiles.reduce((a, p) => a + p.usado * p.kgm, 0) + placas.kg;
+  return { perfiles, placas, anc, kgPerf, kg:kgPerf + placas.kg, kgNeto, nCol:Rz.cols.length };
+}
+function svgBarrasP(p){
+  const W = 560, h = 14, gap = 5, n = Math.min(p.barras.length, 40), H = n * (h + gap) + 4, k = (W - 60) / BARRA_P;
+  let s = ''; p.barras.slice(0, n).forEach((b, i) => { const y = 2 + i * (h + gap); let x = 50;
+    s += `<text x="44" y="${y + 11}" text-anchor="end" font-size="10" fill="#64748b">${i + 1}</text><rect x="50" y="${y}" width="${BARRA_P * k}" height="${h}" fill="#f1f5f9" stroke="#cbd5e1"/>`;
+    b.cortes.forEach((c, j) => { const w = c.L * k; s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${j % 2 ? '#93c5fd' : '#60a5fa'}" stroke="#fff"><title>${c.uso}${c.donde ? ' ' + c.donde : ''}: ${c.L.toFixed(2)} m</title></rect>${w > 34 ? `<text x="${x + w / 2}" y="${y + 11}" text-anchor="middle" font-size="9.5" fill="#0f172a">${c.L.toFixed(2)}</text>` : ''}`; x += w + DISCO_P * k; }); });
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Cortes en barras de 6 m">${s}</svg>${p.barras.length > n ? `<div class="hint">… y ${p.barras.length - n} barras más.</div>` : ''}`;
+}
+function despiecePHTML(P, Dz){
+  if(!Dz || !Dz.perfiles.length) return '';
+  const f = (x, d = 2) => Correas.fmt(x, d);
+  const tabla = Dz.perfiles.map(p => `<h4 class="sub">Tubo ${p.nom} · ${p.nBarras} barra${p.nBarras > 1 ? 's' : ''} de 6 m · aprovechamiento ${Math.round(p.aprov * 100)} %</h4>
+    <div class="tw"><table class="t"><thead><tr><th>Pieza</th><th class="n">Largo (m)</th><th class="n">Cantidad</th><th>Dónde</th></tr></thead><tbody>
+      ${p.lista.map(o => `<tr><td>${esc(o.uso)}</td><td class="n">${f(o.L)}</td><td class="n">${o.n}</td><td>${o.donde.length ? esc(o.donde.join(', ')) : '—'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <details class="pan-alt"><summary>Ver cómo se cortan las barras</summary>${svgBarrasP(p)}${p.sobras.length ? `<div class="hint">Sobrantes útiles (≥ 0.30 m): ${p.sobras.map(x => f(x)).join(', ')} m</div>` : ''}</details>`).join('');
+  return `<div class="card"><div class="ct">⑥ Despiece</div>
+    <p class="hint" style="margin:0 0 6px">Largos a ejes (centro a centro), en barras de 6 m y con 3 mm de corte. Las piezas más largas que la barra se parten en partes iguales con el empalme D6.</p>
+    ${tabla}
+    <h4 class="sub">Platinas y anclajes</h4>
+    <div class="tw"><table class="t"><thead><tr><th>Elemento</th><th>Medida</th><th class="n">Cantidad</th></tr></thead><tbody>
+      ${Dz.placas.D1 ? `<tr><td>Placa base sobre viga de amarre (D1)</td><td>250 × 150 × 9.5 mm</td><td class="n">${Dz.placas.D1}</td></tr>` : ''}
+      ${Dz.placas.D2 ? `<tr><td>Placa base en fondo de canal (D2)</td><td>200 × 150 × 9.5 mm</td><td class="n">${Dz.placas.D2}</td></tr>` : ''}
+      ${Dz.placas.tapa ? `<tr><td>Placa de tapa de columna (D4)</td><td>${(Dz.perfiles.find(p => /^(\d+)×\1×/.test(p.nom))?.nom || '').replace(/^(\d+).*/, (m, b) => `${+b + 20} × ${+b + 20}`)} × 6.4 mm</td><td class="n">${Dz.placas.tapa}</td></tr>` : ''}
+      ${Dz.anc['5/8'] ? `<tr><td>Anclaje químico 5/8" (varilla roscada + epóxico)</td><td>hef 125 mm</td><td class="n">${Dz.anc['5/8']}</td></tr>` : ''}
+      ${Dz.anc['1/2'] ? `<tr><td>Anclaje químico 1/2" (varilla roscada + epóxico)</td><td>hef 65 mm</td><td class="n">${Dz.anc['1/2']}</td></tr>` : ''}
+      <tr><td>Sello pasa-cubierta (D3)</td><td>uno por columna</td><td class="n">${Dz.nCol}</td></tr>
+    </tbody></table></div>
+    <div class="pan-res" style="margin-top:10px"><div><span>Acero comprado</span><b>${f(Dz.kg, 0)} kg</b><small>tubos ${f(Dz.kgPerf, 0)} kg (barras completas) · platinas ${f(Dz.placas.kg, 0)} kg</small></div><div><span>Acero instalado</span><b>${f(Dz.kgNeto, 0)} kg</b><small>sin los sobrantes</small></div></div>
+  </div>`;
+}
+// Precios: P.precios {tubo:{'150×50×3': $/barra}, plat:$/kg, a58, a12, sello, mo:$/kg}; vacíos = no se suman. «Guardar como precios por defecto» → biblioteca.preciosP
+function precioP(P){ const d = S.cfg?.biblioteca?.preciosP || {}, p = P.precios || {}; return { ...d, ...p, tubo:{ ...(d.tubo || {}), ...(p.tubo || {}) } }; }
+function costoPHTML(P, Dz, G, ro){
+  if(!Dz || !Dz.perfiles.length) return '';
+  const pr = precioP(P), n = v => { const x = parseFloat(String(v ?? '').replace(/[.\s]/g, '').replace(',', '.')); return isFinite(x) ? x : NaN; };
+  const $$f = x => isFinite(x) ? '$ ' + Math.round(x).toLocaleString('es-CO') : '—';
+  const inp = (k, v, sub) => `<input data-pp="${k}" ${sub ? `data-pps="${esc(sub)}"` : ''} inputmode="numeric" value="${esc(v ?? '')}" placeholder="$" ${ro} style="max-width:130px;text-align:right"/>`;
+  const filas = [];
+  Dz.perfiles.forEach(p => filas.push({ t:`Tubo ${p.nom}`, c:p.nBarras, u:'barra de 6 m', pu:n(pr.tubo[p.nom]), k:'tubo', s:p.nom }));
+  filas.push({ t:'Platinas (placas base y de tapa)', c:Math.ceil(Dz.placas.kg), u:'kg', pu:n(pr.plat), k:'plat' });
+  if(Dz.anc['5/8']) filas.push({ t:'Anclaje químico 5/8"', c:Dz.anc['5/8'], u:'und', pu:n(pr.a58), k:'a58' });
+  if(Dz.anc['1/2']) filas.push({ t:'Anclaje químico 1/2"', c:Dz.anc['1/2'], u:'und', pu:n(pr.a12), k:'a12' });
+  filas.push({ t:'Sello pasa-cubierta', c:Dz.nCol, u:'und', pu:n(pr.sello), k:'sello' });
+  filas.push({ t:'Fabricación, pintura y montaje (acero instalado)', c:Math.round(Dz.kgNeto), u:'kg', pu:n(pr.mo), k:'mo' });
+  const tot = filas.reduce((a, r) => a + (isFinite(r.pu) ? r.c * r.pu : 0), 0), falta = filas.filter(r => !isFinite(r.pu)).length;
+  const np = P.verPan ? panelesP(P, G).length : 0;
+  return `<div class="card"><div class="ct">⑦ Costo</div>
+    <p class="hint" style="margin:0 0 6px">Escriba los precios unitarios. Los vacíos no se suman.</p>
+    <div class="tw"><table class="t"><thead><tr><th>Concepto</th><th class="n">Cantidad</th><th>Unidad</th><th class="n">Precio unitario</th><th class="n">Subtotal</th></tr></thead><tbody>
+      ${filas.map(r => `<tr><td>${r.t}</td><td class="n">${r.c}</td><td>${r.u}</td><td class="n">${inp(r.k, r.k === 'tubo' ? pr.tubo[r.s] : pr[r.k], r.s)}</td><td class="n">${isFinite(r.pu) ? $$f(r.c * r.pu) : '—'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="pan-res" style="margin-top:10px">
+      <div><span>Total</span><b>${$$f(tot)}</b>${falta ? `<small>faltan ${falta} precio${falta > 1 ? 's' : ''}</small>` : ''}</div>
+      <div><span>Por m² de planta</span><b>${$$f(tot / G.area)}</b></div>
+      ${np ? `<div><span>Por panel</span><b>${$$f(tot / np)}</b><small>${np} paneles</small></div>` : ''}</div>
+    ${ro ? '' : '<button class="btn sec sm" id="pPrecDef" type="button" style="margin-top:8px">Guardar estos precios como precios por defecto</button><div class="hint">Así las próximas estructuras arrancan con ellos (cada memoria puede cambiarlos).</div>'}
   </div>`;
 }
