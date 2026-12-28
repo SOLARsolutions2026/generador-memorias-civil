@@ -46,6 +46,25 @@ function plantaP(P){
     if(P.dirRiel === 'X') correas += (Math.ceil(sx[i] / sMax) - 1) * sy[j]; else correas += (Math.ceil(sy[j] / sMax) - 1) * sx[i]; }
   return { ok:true, sx, sy, X, Y, on, nudos, vigas, area, correas, sMax };
 }
+// Acomodo de paneles (28-dic, pedido de Amo «ver la configuración de paneles»): el lado largo del panel va perpendicular
+// a los rieles (la pendiente va a lo largo del riel); se llenan filas desde el borde con separación `jP` entre paneles y se
+// deja solo el panel que queda completo dentro de los recuadros con paneles. Cada panel lleva sus 2 rieles a 1/4 y 3/4.
+function panelesP(P, G){
+  const L = +P.panel?.L || 2.384, W = +P.panel?.W || 1.303, j = 0.02, bd = 0.05;
+  const [dx, dy] = P.dirRiel === 'X' ? [W, L] : [L, W];          // medidas del panel en X y en Y
+  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1];
+  const celda = (x, y) => { const i = G.X.findIndex((v, k) => k < G.sx.length && x >= v - 1e-6 && x <= G.X[k + 1] + 1e-6), jj = G.Y.findIndex((v, k) => k < G.sy.length && y >= v - 1e-6 && y <= G.Y[k + 1] + 1e-6);
+    return i >= 0 && jj >= 0 && G.on(i, jj); };
+  const dentro = (x, y) => [[x + 1e-3, y + 1e-3], [x + dx - 1e-3, y + 1e-3], [x + 1e-3, y + dy - 1e-3], [x + dx - 1e-3, y + dy - 1e-3], [x + dx / 2, y + dy / 2]].every(([a, b]) => celda(a, b));
+  // Cada fila se llena de izquierda a derecha en el primer sitio donde el panel cabe completo (paso 5 cm);
+  // se prueban varios arranques de las filas y se deja el que más paneles acomoda.
+  const filas = y0 => { const out = [];
+    for(let y = y0; y + dy <= Ly - bd + 1e-6; y += dy + j) for(let x = bd; x + dx <= Lx - bd + 1e-6;){ if(dentro(x, y)){ out.push({ x, y, dx, dy }); x += dx + j; } else x += 0.05; }
+    return out; };
+  let mejor = [];
+  for(let y0 = bd; y0 < bd + dy; y0 += 0.1){ const r = filas(y0); if(r.length > mejor.length) mejor = r; }
+  return mejor;
+}
 function svgPlantaP(P, G){
   const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1], k = Math.min(600 / Lx, 330 / Ly), ox = 60, oy = 40, px = x => ox + x * k, py = y => oy + (Ly - y) * k;
   const W = Math.round(ox + Lx * k + 40), H = Math.round(oy + Ly * k + 50);
@@ -62,6 +81,11 @@ function svgPlantaP(P, G){
   G.Y.forEach((y, j) => h += `<text x="${ox - 30}" y="${py(y)}" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600">${letraEje(j)}</text>`);
   G.sx.forEach((s, i) => h += `<text x="${px(G.X[i] + s / 2)}" y="${oy - 14}" text-anchor="middle" font-size="11" fill="#666">${s}</text>`);
   G.sy.forEach((s, j) => h += `<text x="${px(Lx) + 8}" y="${py(G.Y[j] + s / 2)}" dominant-baseline="central" font-size="11" fill="#666">${s}</text>`);
+  if(P.verPan){ for(const q of panelesP(P, G)){
+      h += `<rect x="${px(q.x)}" y="${py(q.y + q.dy)}" width="${q.dx * k}" height="${q.dy * k}" fill="#1e3a8a" fill-opacity=".55" stroke="#fff" stroke-width=".8" pointer-events="none"/>`;
+      for(const f of [0.25, 0.75]) h += P.dirRiel === 'X'
+        ? `<line x1="${px(q.x)}" y1="${py(q.y + q.dy * f)}" x2="${px(q.x + q.dx)}" y2="${py(q.y + q.dy * f)}" stroke="#0f172a" stroke-width="1.6" stroke-dasharray="5 3" pointer-events="none"/>`
+        : `<line x1="${px(q.x + q.dx * f)}" y1="${py(q.y)}" x2="${px(q.x + q.dx * f)}" y2="${py(q.y + q.dy)}" stroke="#0f172a" stroke-width="1.6" stroke-dasharray="5 3" pointer-events="none"/>`; } }
   for(const n of G.nudos){ const a = APOYOS_P[n.t], c = a.c;
     h += `<g data-pn="${n.id}" tabindex="0" role="button" aria-label="Nudo ${n.id}: ${a.n}" style="cursor:pointer"><rect x="${px(n.x) - 9}" y="${py(n.y) - 9}" width="18" height="18" rx="3" fill="${c || 'var(--card, #fff)'}" stroke="${c ? 'none' : '#888'}" stroke-dasharray="${c ? '' : '3 2'}"/><title>${n.id}: ${a.n}${n.esq ? ' (esquina: lleva columna)' : ''}</title></g>`; }
   return `<svg class="pan-pl" viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Planta por ejes de la estructura">${h}</svg>`;
@@ -90,7 +114,9 @@ function panePaneles(){
       ${inp('sepY', 'Separaciones entre ejes en Y (m)', { ph:'5, 4' })}
       ${sel('dirRiel', 'Los rieles van en', [['X', 'Dirección X (correas en Y)'], ['Y', 'Dirección Y (correas en X)']])}
     </div>
+    <label class="chk" style="margin:6px 0 0"><input type="checkbox" id="pVerPan" ${P.verPan ? 'checked' : ''}/> Ver la configuración de paneles sobre la estructura</label>
     <div class="pan-lg">${ORDEN_AP.map(k => `<span><i style="background:${APOYOS_P[k].c || 'transparent'};${APOYOS_P[k].c ? '' : 'border:1.5px dashed #888'}"></i>${APOYOS_P[k].n}</span>`).join('')}
+      ${P.verPan ? '<span><i style="background:#1e3a8a;opacity:.6"></i>Panel</span><span class="pan-lg-v"><i class="ri"></i>Riel</span>' : ''}
       <span class="pan-lg-v"><i class="vp"></i>Viga de perímetro</span><span class="pan-lg-v"><i class="vi"></i>Viga interior</span><span class="pan-lg-v"><i class="co"></i>Correa</span></div>
     <p class="hint" style="margin:4px 0 8px">Toque un nudo para cambiar lo que hay debajo de la columna. Toque un recuadro para quitar o poner paneles.</p>
     <div id="pPlanta">${G.ok ? svgPlantaP(P, G) : '<p class="hint">Escriba al menos una separación en cada dirección.</p>'}</div>
@@ -98,6 +124,7 @@ function panePaneles(){
       <div><span>Área con paneles</span><b>${G.area.toFixed(1)} m²</b></div>
       <div><span>Columnas</span><b>${G.nudos.filter(n => n.t !== 'sin').length}</b></div>
       <div><span>Vigas</span><b>${(vP + vI).toFixed(1)} m</b><small>perímetro ${vP.toFixed(1)} · interiores ${vI.toFixed(1)}</small></div>
+      ${P.verPan ? (() => { const np = panelesP(P, G).length; return `<div><span>Paneles que caben</span><b>${np}</b><small>${esc(P.panel?.nombre || '')}${np ? ` · ${(np * P.panel.L * P.panel.W / G.area * 100).toFixed(0)} % del área` : ''}</small></div>`; })() : ''}
       <div><span>Correas</span><b>${G.correas.toFixed(1)} m</b><small>a máx. ${G.sMax} m (riel)</small></div></div>
       <div class="pan-ap">${ORDEN_AP.filter(k => cnt[k]).map(k => `<span>${APOYOS_P[k].n}: <b>${cnt[k]}</b>${APOYOS_P[k].det !== '—' ? ` · detalle ${APOYOS_P[k].det}` : ''}</span>`).join('')}</div>
       ${muros.length ? `<div class="aviso err">⚠ ${muros.map(n => n.id).join(', ')}: muro sin viga de amarre. No hay detalle tipo para anclar en ladrillo hueco: corra la columna hasta una viga o revise el caso aparte.</div>` : ''}
@@ -108,7 +135,8 @@ function panePaneles(){
     const k = el.dataset.pk, v = el.value; P[k] = ['V', 'h', 'He', 'th'].includes(k) ? (parseFloat(String(v).replace(',', '.')) || v) : v;
     guardarMemoria(); if(e.type === 'change' || ['sepX', 'sepY'].includes(k)) redibujarP(k);
   });
-  if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); };
+  if($('#pPanel')) $('#pPanel').onchange = e => { P.panel = { ...(bib.paneles[e.target.value]) }; guardarMemoria(); if(P.verPan) panePaneles(); };
+  if($('#pVerPan')) $('#pVerPan').onchange = e => { P.verPan = e.target.checked; guardarMemoria(); panePaneles(); };
   if($('#pRiel')) $('#pRiel').onchange = e => { P.riel = { ...(bib.rieles[e.target.value]) }; guardarMemoria(); panePaneles(); };
   if(!ro) activarPlantaP(P);
 }
