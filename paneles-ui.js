@@ -46,28 +46,45 @@ function plantaP(P){
     if(P.dirRiel === 'X') correas += (Math.ceil(sx[i] / sMax) - 1) * sy[j]; else correas += (Math.ceil(sy[j] / sMax) - 1) * sx[i]; }
   return { ok:true, sx, sy, X, Y, on, nudos, vigas, area, correas, sMax };
 }
-// Acomodo de paneles (28-dic, pedido de Amo «ver la configuración de paneles»): el lado largo del panel va perpendicular
-// a los rieles (la pendiente va a lo largo del riel); se llenan filas desde el borde con separación `jP` entre paneles y se
-// deja solo el panel que queda completo dentro de los recuadros con paneles. Cada panel lleva sus 2 rieles a 1/4 y 3/4.
+// Acomodo de paneles (28-dic, pedidos de Amo «ver la configuración de paneles» y «los paneles pueden quedar volados»):
+// el lado largo del panel va perpendicular a los rieles (la pendiente va a lo largo del riel). El panel puede salirse de la
+// estructura; lo que manda son sus 2 rieles (a 1/4 y 3/4 del lado largo): cada riel debe quedar sobre las correas con al
+// menos 10 cm de estructura por fuera (perpendicular al riel) y puede volar como máximo 50 cm más allá del último apoyo
+// (a lo largo del riel), sin huecos en medio. Se trabaja en coordenadas u (a lo largo del riel) y v (perpendicular).
+const VOL_RIEL = 0.50, BORDE_RIEL = 0.10;
 function panelesP(P, G){
-  const L = +P.panel?.L || 2.384, W = +P.panel?.W || 1.303, j = 0.02, bd = 0.05;
-  const [dx, dy] = P.dirRiel === 'X' ? [W, L] : [L, W];          // medidas del panel en X y en Y
-  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1];
-  const celda = (x, y) => { const i = G.X.findIndex((v, k) => k < G.sx.length && x >= v - 1e-6 && x <= G.X[k + 1] + 1e-6), jj = G.Y.findIndex((v, k) => k < G.sy.length && y >= v - 1e-6 && y <= G.Y[k + 1] + 1e-6);
+  const L = +P.panel?.L || 2.384, W = +P.panel?.W || 1.303, j = 0.02, paso = 0.05, enX = P.dirRiel !== 'Y';
+  const du = W, dv = L;                                             // a lo largo del riel va el lado corto
+  const Lu = enX ? G.X[G.X.length - 1] : G.Y[G.Y.length - 1], Lv = enX ? G.Y[G.Y.length - 1] : G.X[G.X.length - 1];
+  const celda = (x, y) => { let i = -1, jj = -1;
+    for(let k = 0; k < G.sx.length; k++) if(x >= G.X[k] - 1e-6 && x <= G.X[k + 1] + 1e-6){ i = k; break; }
+    for(let k = 0; k < G.sy.length; k++) if(y >= G.Y[k] - 1e-6 && y <= G.Y[k + 1] + 1e-6){ jj = k; break; }
     return i >= 0 && jj >= 0 && G.on(i, jj); };
-  const dentro = (x, y) => [[x + 1e-3, y + 1e-3], [x + dx - 1e-3, y + 1e-3], [x + 1e-3, y + dy - 1e-3], [x + dx - 1e-3, y + dy - 1e-3], [x + dx / 2, y + dy / 2]].every(([a, b]) => celda(a, b));
-  // Cada fila se llena de izquierda a derecha en el primer sitio donde el panel cabe completo (paso 5 cm);
-  // se prueban varios arranques de las filas y se deja el que más paneles acomoda.
-  const filas = y0 => { const out = [];
-    for(let y = y0; y + dy <= Ly - bd + 1e-6; y += dy + j) for(let x = bd; x + dx <= Lx - bd + 1e-6;){ if(dentro(x, y)){ out.push({ x, y, dx, dy }); x += dx + j; } else x += 0.05; }
+  const cUV = (u, v) => enX ? celda(u, v) : celda(v, u);
+  const sobre = (u, v) => cUV(u, v) && cUV(u, v - BORDE_RIEL) && cUV(u, v + BORDE_RIEL);
+  const rielOk = (u0, v) => { const n = Math.round(du / paso) + 1, f = [];
+    for(let q = 0; q < n; q++) f.push(sobre(Math.min(u0 + q * paso, u0 + du), v));
+    const a = f.indexOf(true), b = f.lastIndexOf(true); if(a < 0) return false;
+    for(let q = a; q <= b; q++) if(!f[q]) return false;
+    return a * paso <= VOL_RIEL + 1e-6 && (n - 1 - b) * paso <= VOL_RIEL + 1e-6; };
+  const cabe = (u, v) => rielOk(u, v + dv / 4) && rielOk(u, v + 3 * dv / 4);
+  // Cada fila se llena desde el principio en el primer sitio donde el panel cabe (paso 5 cm); se prueban varios
+  // arranques de las filas y se deja el que más paneles acomoda.
+  const filas = v0 => { const out = [];
+    for(let v = v0; v <= Lv; v += dv + j) for(let u = -VOL_RIEL; u + du <= Lu + VOL_RIEL + 1e-6;){ if(cabe(u, v)){ out.push({ u, v }); u += du + j; } else u += paso; }
     return out; };
   let mejor = [];
-  for(let y0 = bd; y0 < bd + dy; y0 += 0.1){ const r = filas(y0); if(r.length > mejor.length) mejor = r; }
-  return mejor;
+  for(let v0 = -dv / 4 + BORDE_RIEL; v0 > -dv / 4 + BORDE_RIEL - dv - j; v0 -= 0.1){ const r = filas(v0); if(r.length > mejor.length) mejor = r; }
+  const res = mejor.map(({ u, v }) => enX ? { x:u, y:v, dx:du, dy:dv } : { x:v, y:u, dx:dv, dy:du });
+  // Holgura entre el riel de borde y la viga de borde (perpendicular a los rieles): sirve para ver si la estructura se puede acortar
+  if(mejor.length){ const rv = mejor.flatMap(q => [q.v + dv / 4, q.v + 3 * dv / 4]);
+    res.holgura = { ini:Math.min(...rv), fin:Lv - Math.max(...rv), enX }; }
+  return res;
 }
 function svgPlantaP(P, G){
-  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1], k = Math.min(600 / Lx, 330 / Ly), ox = 60, oy = 40, px = x => ox + x * k, py = y => oy + (Ly - y) * k;
-  const W = Math.round(ox + Lx * k + 40), H = Math.round(oy + Ly * k + 50);
+  const mg = P.verPan ? 0.8 : 0;   // margen [m] para ver los paneles que vuelan fuera de la estructura
+  const Lx = G.X[G.X.length - 1], Ly = G.Y[G.Y.length - 1], k = Math.min(600 / (Lx + 2 * mg), 330 / (Ly + 2 * mg)), ox = 60 + mg * k, oy = 40 + mg * k, px = x => ox + x * k, py = y => oy + (Ly - y) * k;
+  const W = Math.round(ox + (Lx + mg) * k + 40), H = Math.round(oy + (Ly + mg) * k + 50);
   let h = '';
   for(let i = 0; i < G.sx.length; i++) for(let j = 0; j < G.sy.length; j++){ const a = G.on(i, j);
     h += `<rect data-pc="${i},${j}" x="${px(G.X[i])}" y="${py(G.Y[j + 1])}" width="${G.sx[i] * k}" height="${G.sy[j] * k}" fill="${a ? 'rgba(29,158,117,.10)' : 'rgba(128,128,128,.14)'}" style="cursor:pointer"><title>${a ? 'Toque para quitar los paneles de este recuadro' : 'Toque para volver a poner paneles'}</title></rect>`;
@@ -78,9 +95,9 @@ function svgPlantaP(P, G){
   for(const v of G.vigas){ const [x1, y1, x2, y2] = v.dir === 'X' ? [G.X[v.i], G.Y[v.j], G.X[v.i + 1], G.Y[v.j]] : [G.X[v.i], G.Y[v.j], G.X[v.i], G.Y[v.j + 1]];
     h += `<line x1="${px(x1)}" y1="${py(y1)}" x2="${px(x2)}" y2="${py(y2)}" stroke="#185FA5" stroke-width="${v.per ? 5 : 2.5}" pointer-events="none"/>`; }
   G.X.forEach((x, i) => h += `<text x="${px(x)}" y="${H - 14}" text-anchor="middle" font-size="12" font-weight="600">${i + 1}</text>`);
-  G.Y.forEach((y, j) => h += `<text x="${ox - 30}" y="${py(y)}" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600">${letraEje(j)}</text>`);
-  G.sx.forEach((s, i) => h += `<text x="${px(G.X[i] + s / 2)}" y="${oy - 14}" text-anchor="middle" font-size="11" fill="#666">${s}</text>`);
-  G.sy.forEach((s, j) => h += `<text x="${px(Lx) + 8}" y="${py(G.Y[j] + s / 2)}" dominant-baseline="central" font-size="11" fill="#666">${s}</text>`);
+  G.Y.forEach((y, j) => h += `<text x="30" y="${py(y)}" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600">${letraEje(j)}</text>`);
+  G.sx.forEach((s, i) => h += `<text x="${px(G.X[i] + s / 2)}" y="26" text-anchor="middle" font-size="11" fill="#666">${s}</text>`);
+  G.sy.forEach((s, j) => h += `<text x="${px(Lx + mg) + 8}" y="${py(G.Y[j] + s / 2)}" dominant-baseline="central" font-size="11" fill="#666">${s}</text>`);
   if(P.verPan){ for(const q of panelesP(P, G)){
       h += `<rect x="${px(q.x)}" y="${py(q.y + q.dy)}" width="${q.dx * k}" height="${q.dy * k}" fill="#1e3a8a" fill-opacity=".55" stroke="#fff" stroke-width=".8" pointer-events="none"/>`;
       for(const f of [0.25, 0.75]) h += P.dirRiel === 'X'
@@ -115,6 +132,7 @@ function panePaneles(){
       ${sel('dirRiel', 'Los rieles van en', [['X', 'Dirección X (correas en Y)'], ['Y', 'Dirección Y (correas en X)']])}
     </div>
     <label class="chk" style="margin:6px 0 0"><input type="checkbox" id="pVerPan" ${P.verPan ? 'checked' : ''}/> Ver la configuración de paneles sobre la estructura</label>
+    ${P.verPan ? `<div class="hint">Los paneles pueden salirse de la estructura: cada riel queda con mínimo ${BORDE_RIEL * 100} cm de estructura por fuera y vuela como máximo ${VOL_RIEL * 100} cm después del último apoyo.</div>` : ''}
     <div class="pan-lg">${ORDEN_AP.map(k => `<span><i style="background:${APOYOS_P[k].c || 'transparent'};${APOYOS_P[k].c ? '' : 'border:1.5px dashed #888'}"></i>${APOYOS_P[k].n}</span>`).join('')}
       ${P.verPan ? '<span><i style="background:#1e3a8a;opacity:.6"></i>Panel</span><span class="pan-lg-v"><i class="ri"></i>Riel</span>' : ''}
       <span class="pan-lg-v"><i class="vp"></i>Viga de perímetro</span><span class="pan-lg-v"><i class="vi"></i>Viga interior</span><span class="pan-lg-v"><i class="co"></i>Correa</span></div>
@@ -124,9 +142,12 @@ function panePaneles(){
       <div><span>Área con paneles</span><b>${G.area.toFixed(1)} m²</b></div>
       <div><span>Columnas</span><b>${G.nudos.filter(n => n.t !== 'sin').length}</b></div>
       <div><span>Vigas</span><b>${(vP + vI).toFixed(1)} m</b><small>perímetro ${vP.toFixed(1)} · interiores ${vI.toFixed(1)}</small></div>
-      ${P.verPan ? (() => { const np = panelesP(P, G).length; return `<div><span>Paneles que caben</span><b>${np}</b><small>${esc(P.panel?.nombre || '')}${np ? ` · ${(np * P.panel.L * P.panel.W / G.area * 100).toFixed(0)} % del área` : ''}</small></div>`; })() : ''}
+      ${P.verPan ? (() => { const np = panelesP(P, G).length; return `<div><span>Paneles que caben</span><b>${np}</b><small>${esc(P.panel?.nombre || '')}${np ? ` · ${(np * P.panel.L * P.panel.W).toFixed(1)} m² de paneles` : ''}</small></div>`; })() : ''}
       <div><span>Correas</span><b>${G.correas.toFixed(1)} m</b><small>a máx. ${G.sMax} m (riel)</small></div></div>
       <div class="pan-ap">${ORDEN_AP.filter(k => cnt[k]).map(k => `<span>${APOYOS_P[k].n}: <b>${cnt[k]}</b>${APOYOS_P[k].det !== '—' ? ` · detalle ${APOYOS_P[k].det}` : ''}</span>`).join('')}</div>
+      ${P.verPan ? (() => { const hp = panelesP(P, G).holgura; if(!hp) return ''; const ej = hp.enX ? ['A', letraEje(G.sy.length)] : ['1', String(G.sx.length + 1)];
+        const lados = [[hp.ini, ej[0]], [hp.fin, ej[1]]].filter(([g]) => g > BORDE_RIEL + 0.3);
+        return lados.length ? `<div class="aviso">${lados.map(([g, e]) => `El último riel queda a ${g.toFixed(2)} m de la viga del eje ${e}: si a ${(g - BORDE_RIEL).toFixed(2)} m hacia adentro hay muro o viga de amarre, puede correr ese eje hasta ahí y la estructura queda más pequeña (10 cm después del riel).`).join('<br>')}</div>` : ''; })() : ''}
       ${muros.length ? `<div class="aviso err">⚠ ${muros.map(n => n.id).join(', ')}: muro sin viga de amarre. No hay detalle tipo para anclar en ladrillo hueco: corra la columna hasta una viga o revise el caso aparte.</div>` : ''}
       <p class="hint">Los perfiles, la revisión de cada columna con su apoyo, el despiece y la memoria llegan en las siguientes etapas.</p>` : ''}
   </div>`);
