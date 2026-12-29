@@ -53,6 +53,12 @@ function zapata(z, servicio, resistencia){
   const Wz = gc*A*h/1000, Wp = gc*(bx*by/1e6)*(Math.max(0, Hp)/1000), Ws = gs*(A - bx*by/1e6)*hs/1000, Wq = qsup*A;
   const brazoS = (Hp + h)/1000, brazoU = Hp/1000;                      // m: el cortante del apoyo se traslada a la base (suelo) o a la cara superior (concreto)
   const cargas = (f, brazo) => ({ P:Math.max(0, f.F3), Mx:Math.abs(f.M1) + Math.abs(f.F2)*brazo, My:Math.abs(f.M2) + Math.abs(f.F1)*brazo });
+  // Viga centradora (29-dic, pedido de Amo): z.cent = [{ dir 'X'|'Y', e [m] (columna al centro de la zapata), L [m] (entre ejes de columnas), nom }].
+  // La viga toma el momento P·e de la excentricidad del pedestal en su dirección y la zapata recibe R = P·L/(L − e) centrada:
+  // se quita P·xc (X) o P·yc (Y) y se suma ΔP = P·e/(L − e) a la carga de la columna en cada fila.
+  const cent = (Array.isArray(z.cent) ? z.cent : []).map(c => ({ ...c, e:num(c.e), Lv:num(c.L) })).filter(c => pos !== 'centrada' && c.e > 0 && c.Lv > c.e && (c.dir === 'X' || (c.dir === 'Y' && pos === 'esquinera')));
+  const cX = cent.some(c => c.dir === 'X'), cY = cent.some(c => c.dir === 'Y'), fDP = cent.reduce((a, c) => a + c.e/(c.Lv - c.e), 0);
+  const exc = P => ({ Mx:cY ? 0 : P*yc/1000, My:cX ? 0 : P*xc/1000, dP:P*fDP });
 
   // Presión del suelo SIN tracción (28-nov, corrección pedida por Amo): si la resultante sale del núcleo (6ex/B + 6ey/L > 1),
   // q = P/A·(1 ± …) supondría que el suelo jala; se busca el plano q = q0 + a·x + b·y recortado en 0 que equilibra P, Mx y My
@@ -100,14 +106,14 @@ function zapata(z, servicio, resistencia){
       const r = { ...x, qmax:st.qmax, qmin:st.qmin, sinT:!st.lineal, cont:st.cont, fuera:!!st.fuera };
       if(!mejor || r.qmax > mejor.qmax) mejor = r; if(r.fuera) break; }
     return mejor; };
-  const lsS = servicio.map(f => { const c = cargas(f, brazoS), P = c.P + Wz + Wp + Ws + Wq;
-    const Mx = c.Mx + c.P*yc/1000, My = c.My + c.P*xc/1000;          // + momento por la excentricidad del pedestal
+  const lsS = servicio.map(f => { const c = cargas(f, brazoS), ex0 = exc(c.P), P = c.P + ex0.dP + Wz + Wp + Ws + Wq;
+    const Mx = c.Mx + ex0.Mx, My = c.My + ex0.My;                     // + momento por la excentricidad del pedestal (sin la parte que toma la viga centradora)
     const k = 6*(My/P)/(B/1000) + 6*(Mx/P)/(L/1000); return { f, P, Mx, My, ex:My/P, ey:Mx/P, k, qlin:P/A*(1 + k) }; });
   const serv = peor(lsS);
   if(serv){ serv.nucleo = lsS.every(x => x.k <= 1 + 1e-9) ? true : serv.k <= 1 + 1e-9; serv.rel = serv.qmax/qa; }
   // Presión última neta (cargas mayoradas del apoyo, sin pesos propios que se cancelan con el suelo)
   const dx = h - rec - barra(z.barX)[0]/2, dy = h - rec - barra(z.barX)[0] - barra(z.barY)[0]/2, dm = (dx + dy)/2;
-  const lsU = resistencia.map(f => { const c = cargas(f, brazoU), P = c.P, Mx = c.Mx + P*yc/1000, My = c.My + P*xc/1000;
+  const lsU = resistencia.map(f => { const c = cargas(f, brazoU), ex0 = exc(c.P), P = c.P + ex0.dP, Mx = c.Mx + ex0.Mx, My = c.My + ex0.My;
     const k = P > 0 ? 6*(My/P)/(B/1000) + 6*(Mx/P)/(L/1000) : 0; return { f, P, Mx, My, k, qlin:P > 0 ? P/A*(1 + k) : 0 }; });
   // Con cargas mayoradas netas (sin pesos propios) una fila de sismo o impacto con poca carga vertical puede sacar la resultante de la zapata
   // (qu = ∞ → cortante y flexión NaN y la pantalla quedaba en «Calculando…», 29-nov): esas filas se diseñan con la presión lineal, como antes.
@@ -148,7 +154,7 @@ function zapata(z, servicio, resistencia){
   const checks = { suelo:serv.rel, nucleo:serv.nucleo ? 0 : 99, corteX:cx.rel, corteY:cy.rel, punz:punz.rel, flexX:fxz.rel, flexY:fyz.rel, apl:apl.rel,
     anclX:fxz.anclOk ? 0 : 99, anclY:fyz.anclOk ? 0 : 99 };
   const ratio = Math.max(serv.rel, cx.rel, cy.rel, punz.rel, fxz.rel, fyz.rel, apl.rel);
-  return { ok:true, B, L, h, bx, by, Hp, Df, rec, fc, fy, qa, A, xc, yc, pos, pesos:{ Wz, Wp, Ws, Wq, hs }, serv, ult, dx, dy, vx, vy, cx, cy, punz, fx:fxz, fy:fyz, apl,
+  return { ok:true, B, L, h, bx, by, Hp, Df, rec, fc, fy, qa, A, xc, yc, pos, cent, fDP, pesos:{ Wz, Wp, Ws, Wq, hs }, serv, ult, dx, dy, vx, vy, cx, cy, punz, fx:fxz, fy:fyz, apl,
     ratio, cumple: ratio <= 1 && serv.nucleo && fxz.anclOk && fyz.anclOk, checks };
 }
 

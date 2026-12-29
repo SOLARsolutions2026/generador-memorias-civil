@@ -137,8 +137,9 @@ function calcCim(el, tipo, D, R){
   const man = usaManCim(el), fm = man ? filasManCim(el) : null;
   const fr = man ? fm.filter(f => f.tipo === 'res') : filasReac(R, el.nudos, c.res), fs = man ? fm.filter(f => f.tipo === 'serv') : filasReac(R, el.nudos, c.serv);
   const obj = tipo === 'zap' ? zapEf(el, D) : pedEf(el, D);
+  if(tipo === 'zap' && typeof centDeZapata === 'function'){ const cz = centDeZapata(el, D); obj.cent = cz.cent; obj._alivia = cz.alivia; }
   const X = tipo === 'zap' ? Concreto.zapata(obj, fs, fr) : Concreto.pedestal(obj, fr);
-  if(X.ok) X._in = { obj, fs, fr };
+  if(X.ok){ X._in = { obj, fs, fr }; X.alivia = obj._alivia || []; }
   el.res = X.ok ? { ok:true, ratio:+X.ratio.toFixed(3), cumple:X.cumple, fecha:new Date().toISOString() } : { ok:false, error:X.error };
   return X;
 }
@@ -180,8 +181,11 @@ function resZapHTML(X, imp, sg){
     ['Flexión barras en y', `${m6(X.fy.Mu)} kN·m`, `${m6(X.fy.phiMn)} kN·m`, rel(X.fy.rel), ok(X.fy.rel) + bb('flexY', X.fy.rel > 1), `rige ${X.fy.rigeM}`],
     ['Aplastamiento (C.10.14)', `${k3(X.apl.Pu)} kN`, `${k3(X.apl.phiBn)} kN`, rel(X.apl.rel), ok(X.apl.rel) + bb('apl', X.apl.rel > 1), ''],
   ];
+  const nota = imp ? 'ax-nota' : 'note';
+  const centTxt = (X.cent || []).length ? `<div class="${nota}" style="margin:0 0 8px">Viga centradora ${X.cent.map(c => `<b>${esc(c.nom)}</b> (hacia ${esc(c.otra)}, dirección ${c.dir}, e = ${fx(c.e,2)} m, L = ${fx(c.Lv,2)} m)`).join(' y ')}: toma el momento P·e de la excentricidad del pedestal${X.cent.length > 1 ? ' en esas direcciones' : ''}, así que la zapata queda con la carga centrada y aumentada R = P·L/(L − e): ΔP = ${fx(X.fDP*100,1)} % de la carga de la columna en cada combinación.</div>` : '';
+  const alivTxt = (X.alivia || []).length ? `<div class="${nota}" style="margin:0 0 8px">${X.alivia.map(a => `La viga centradora <b>${esc(a.nom)}</b> (de la zapata ${esc(a.otra)}) le quita a esta zapata ΔP = ${fx(a.f*100,1)} % de la carga de la columna de ${esc(a.otra)}`).join('; ')}. Ese alivio <b>no se descuenta</b> (del lado seguro).</div>` : '';
   const ref = f => `${f.n} barras Ø ${fx(f.db,1)} mm c/ ${fx(f.s,0)} mm (As = ${fx(f.As,0)} mm², rige ${f.rige}) · anclaje: ${f.anclaje} (Ld ${fx(f.ld,0)}, gancho ${fx(f.ldh,0)}, disponible ${fx(f.disp,0)} mm)`;
-  return `${T(['Chequeo','Demanda','Capacidad','Relación','','Combinación que controla'], filas)}
+  return `${centTxt}${alivTxt}${T(['Chequeo','Demanda','Capacidad','Relación','','Combinación que controla'], filas)}
     ${imp ? `<div class="ax-box">Relación máxima = ${fx(X.ratio,3)} — ${X.cumple ? 'CUMPLE' : 'NO CUMPLE'}</div>` : `<div class="wtot" style="background:${X.cumple ? '' : '#b91c1c'}"><span>Relación máxima</span><span>${fx(X.ratio,3)} — ${X.cumple ? 'CUMPLE' : 'NO CUMPLE'}</span></div>`}
     <h4 class="sub">Refuerzo</h4><p style="margin:4px 0">Barras en x: ${ref(X.fx)}<br/>Barras en y: ${ref(X.fy)}</p>
     ${!X.fx.anclOk || !X.fy.anclOk ? `<div class="${imp ? 'ax-nota' : 'note amber'}">El gancho no cabe en el voladizo disponible: aumenta la zapata o usa una barra menor. ${bb(X.fx.anclOk ? 'anclY' : 'anclX', true)}</div>` : ''}
@@ -192,7 +196,7 @@ function detZapCalc(X, imp){
   const s = X.serv, u = X.ult, p = X.pesos;
   return `<h4 class="sub">Cargas y presiones</h4>${kv([
     ['Área A = B·L', fx(X.A,3) + ' m²'], ['Pesos: zapata · pedestal · relleno · sobre el terreno', `${fx(p.Wz,2)} · ${fx(p.Wp,2)} · ${fx(p.Ws,2)} · ${fx(p.Wq,2)} kN`],
-    ['Servicio: P total · Mx · My (incluye V·(Hp + h) y la excentricidad del pedestal)', `${fx(s.P,2)} kN · ${fx(s.Mx,2)} · ${fx(s.My,2)} kN·m`],
+    ['Servicio: P total · Mx · My (incluye V·(Hp + h) y la excentricidad del pedestal' + ((X.cent || []).length ? `, sin el momento que toma la viga centradora y con ΔP = P·e/(L − e)` : '') + ')', `${fx(s.P,2)} kN · ${fx(s.Mx,2)} · ${fx(s.My,2)} kN·m`],
     s.sinT ? ['q sin tracción en el suelo (6ex/B + 6ey/L > 1: un lado se despega; plano de presiones que equilibra P, Mx y My, uniaxial = 2P/(3·L·(B/2 − e)))', s.fuera ? 'la resultante sale de la zapata: no hay equilibrio' : `máx ${fx(s.qmax,1)} kN/m² · zona en contacto ${fx(s.cont*100,0)} % del área`]
       : ['q = P/A·(1 ± 6ex/B ± 6ey/L)', `máx ${fx(s.qmax,1)} · mín ${fx(s.qmin,1)} kN/m²`],
     ['Resistencia: Pu · Mux · Muy', `${fx(u.P,2)} kN · ${fx(u.Mx,2)} · ${fx(u.My,2)} kN·m`], ['Presión última neta máxima qu' + (u.sinT ? ' (sin tracción en el suelo)' : ''), u.fuera ? 'la resultante sale de la zapata' : fx(u.qu,1) + ' kN/m²']])}
@@ -224,7 +228,7 @@ function resPedHTML(X, imp, sg){
     ['Separación fuera de Lo', `${fx(X.sFuera,0)} mm`, `≤ ${fx(X.sFueraMax,0)} mm`, '', X.sfOk === null ? '—' : ok(X.sfOk) + bb('sFuera', X.sfOk === false), ''],
     ['Anclaje en la zapata (C.15.8)', X.anc.disp > 0 ? `disponible ${fx(X.anc.disp,0)} mm` : 'sin zapata enlazada', `gancho ${fx(X.anc.ldh,0)} · compresión ${fx(X.anc.ldc,0)} mm`, '', X.anc.disp > 0 ? ok(X.anc.ok) + bb('anc', !X.anc.ok) : '—', ''],
   ];
-  return `${T(['Chequeo','Demanda','Capacidad','Relación','','Combinación que controla'], filas)}
+  return `${centTxt}${alivTxt}${T(['Chequeo','Demanda','Capacidad','Relación','','Combinación que controla'], filas)}
     ${imp ? `<div class="ax-box">Relación máxima = ${fx(X.ratio,3)} — ${X.cumple ? 'CUMPLE' : 'NO CUMPLE'}</div>` : `<div class="wtot" style="background:${X.cumple ? '' : '#b91c1c'}"><span>Relación máxima (${X.filas.length} combinaciones revisadas)</span><span>${fx(X.ratio,3)} — ${X.cumple ? 'CUMPLE' : 'NO CUMPLE'}</span></div>`}
     ${X.rho > 0.04 ? `<p class="${imp ? 'ax-nota' : 'note amber'}" style="margin-top:6px">La cuantía ρ = ${fx(X.rho*100,2)} % pasa del máximo de 4 % (C.10.9.1).</p>` : ''}
     ${imp ? '' : '<details class="d-opc" style="margin-top:10px"><summary>Ver cálculo detallado</summary>'}${detPedCalc(X, imp)}${imp ? '' : '</details>'}`;

@@ -23,6 +23,19 @@ const esExc = z => z && ['medianera', 'esquinera'].includes(z.pos);
 // excentricidad automática: medio largo de la zapata en la dirección de la viga menos medio lado del pedestal/columna
 function eAuto(z, dir){ if(!esExc(z)) return 0; const Bz = dir === 'Y' ? num0(z.L) : num0(z.B), c = dir === 'Y' ? (num0(z.by) || 0.4) : (num0(z.bx) || 0.4); return Math.max(0, Bz / 2 - c / 2); }
 
+// Vigas centradoras que llegan a una zapata (29-dic, pedido de Amo): la zapata excéntrica deja de llevar el momento P·e y recibe ΔP = P·e/(L − e);
+// la del otro extremo recibiría un alivio de −ΔP que NO se descuenta (lado seguro), solo se informa.
+function centDeZapata(z, D){
+  const L = S.m.anexos?.DC?.ama || [], cent = [], alivia = [];
+  for(const a of L){ if(a.zI !== z.id && a.zD !== z.id) continue;
+    const otra = D.zap.find(x => x.id === (a.zI === z.id ? a.zD : a.zI)), Lv = num0(a.L), dir = a.dir === 'Y' ? 'Y' : 'X';
+    const eZ = eAuto(z, dir), eO = eAuto(otra, dir), suya = eZ > 0 && eZ >= eO;
+    const e = a.e !== '' && a.e != null ? num0(a.e) : (suya ? eZ : eO);
+    if(!(Lv > e && e > 0)) continue;
+    if(suya) cent.push({ dir, e, L:Lv, nom:a.nom, otra:otra?.nom || '—' }); else if(esExc(otra)) alivia.push({ nom:a.nom, otra:otra.nom, f:e/(Lv - e) });
+  }
+  return { cent, alivia };
+}
 function datosAma(X, a, D, R, M){
   const zI = D.zap.find(z => z.id === a.zI), zD = D.zap.find(z => z.id === a.zD);
   const pI = zI ? puZapata(zI, D, R, M) : { Pu:0, txt:'—' }, pD = zD ? puZapata(zD, D, R, M) : { Pu:0, txt:'—' };
@@ -34,7 +47,11 @@ function datosAma(X, a, D, R, M){
     Aa, sis, Pu:Math.max(pI.Pu, pD.Pu), e, PuE:exc.p.Pu || Math.max(pI.Pu, pD.Pu) } };
 }
 async function calcAmaTodos(X){ const D = datosD(), M = S.m.anexos?.C?.modelo; let R = null; try{ R = await reacModelo(); }catch(e){ console.warn(e); }
-  for(const a of X.ama || []){ const q = datosAma(X, a, D, R, M), r = VigasC.amarre(q.o); a.res = r.ok ? { ok:true, ratio:r.ratio, cumple:r.cumple } : { ok:false, error:r.err }; } }
+  for(const a of X.ama || []){ const q = datosAma(X, a, D, R, M), r = VigasC.amarre(q.o); a.res = r.ok ? { ok:true, ratio:r.ratio, cumple:r.cumple } : { ok:false, error:r.err }; }
+  refrescarZapAma(X, D, R); }
+// las zapatas que une una viga de amarre se recalculan (el alivio de la centradora cambia su resultado guardado)
+function refrescarZapAma(X, D, R){ const ids = new Set((X.ama || []).flatMap(a => [a.zI, a.zD]));
+  for(const z of D.zap) if(ids.has(z.id) && (usaManCim(z) || (R && (z.nudos || []).length))) try{ calcCim(z, 'zap', D, R); }catch(e){ console.warn(e); } }
 function estadoAmarres(){ const L = S.m.anexos?.DC?.ama || []; return L.length ? L.every(a => a.res?.ok && a.res.cumple) : null; }
 
 async function paneAmarreC(pre = ''){
@@ -48,6 +65,7 @@ async function paneAmarreC(pre = ''){
   if(!X.ama.length){ pane(pre + aviso + gen + '<p class="hint">Aún no hay vigas de amarre.</p>'); activarTabsD(); activarAma(X, D, R, M); return; }
   if(!selAma || !X.ama.some(a => a.id === selAma)) selAma = X.ama[0].id;
   for(const a of X.ama){ const q = datosAma(X, a, D, R, M), r = VigasC.amarre(q.o); a.res = r.ok ? { ok:true, ratio:r.ratio, cumple:r.cumple } : { ok:false, error:r.err }; }
+  refrescarZapAma(X, D, R);
   pane(pre + aviso + gen + `<div class="d-grid"><div class="d-lista" id="vaLista">${listaAma(X, D)}</div><div id="vaEd"></div></div>`);
   activarTabsD(); pintarEdAma(X, D, R, M); activarAma(X, D, R, M);
 }
@@ -124,7 +142,7 @@ function activarAma(X, D, R, M){
   $$('[data-selva]').forEach(b => b.onclick = () => { selAma = b.dataset.selva; $('#vaLista').innerHTML = listaAma(X, D); activarAma(X, D, R, M); pintarEdAma(X, D, R, M); });
 }
 function activarEdAma(X, a, D, R, M){
-  const re = () => { guardarMemoria(); pintarEdAma(X, D, R, M); const l = $('#vaLista'); if(l){ l.innerHTML = listaAma(X, D); activarAma(X, D, R, M); } };
+  const re = () => { refrescarZapAma(X, D, R); guardarMemoria(); pintarEdAma(X, D, R, M); const l = $('#vaLista'); if(l){ l.innerHTML = listaAma(X, D); activarAma(X, D, R, M); } };
   $$('[data-vav]').forEach(i => i.onchange = () => { const k = i.dataset.vav; a[k] = ['L', 'b', 'h', 'e', 's', 'ramas'].includes(k) ? i.value.trim().replace(',', '.') : i.value.trim(); re(); });
   const p = $('#vaProp'); if(p) p.onclick = () => { const P = VigasC.proponerAmarre(datosAma(X, a, D, R, M).o); if(!P) return toast('Con esta sección no hay refuerzo que cumpla: toque el 💡 para ver la sección que hace falta.', 6000); Object.assign(a, P); re(); };
   const d = $('#vaDel'); if(d) d.onclick = () => { if(!confirm(`¿Eliminar ${a.nom}?`)) return; X.ama = X.ama.filter(q => q !== a); selAma = X.ama[0]?.id; guardarMemoria(); paneAnexoD(); };
