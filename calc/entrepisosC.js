@@ -12,12 +12,16 @@
 (function(root){
 'use strict';
 const E = 200000, G_AC = 77;   // MPa, kN/m³
-// Perfiles C con pestaña (PHR) [nombre, H, B, c] en mm; espesores 1.5–3.0 — catálogo de muestra, POR REVISAR con el proveedor de Amo
-const PERF_C = [['C 100×50', 100, 50, 15], ['C 120×60', 120, 60, 20], ['C 150×50', 150, 50, 17], ['C 160×60', 160, 60, 20], ['C 203×67', 203, 67, 20],
-  ['C 220×80', 220, 80, 20], ['C 254×67', 254, 67, 20], ['C 305×80', 305, 80, 25], ['C 355×110', 355, 110, 25]];
+// Perfiles C con pestaña [nombre, A (alto), B (ala), C (pestaña) en mm, peso kg/m por espesor] — catálogo que mandó Amo (29-dic); largo estándar 6.00 m
+const PERF_C = [['C 100×50', 100, 50, 15, { 3:5.06, 2.5:4.22, 2:3.38, 1.5:2.53 }], ['C 120×60', 120, 60, 15, { 3:6.12, 2.5:5.10, 2:4.08, 1.5:3.06 }],
+  ['C 150×50', 150, 50, 17, { 3:6.31, 2.5:5.26, 2:4.21, 1.5:3.16 }], ['C 160×60', 160, 60, 20, { 3:7.16, 2.5:5.97, 2:4.77, 1.5:3.58 }],
+  ['C 203×67', 203, 67, 19, { 3:8.43, 2.5:7.03, 2:5.62, 1.5:4.21 }], ['C 220×80', 220, 80, 20, { 3:9.56, 2.5:7.97, 2:6.37, 1.5:4.78 }],
+  ['C 254×67', 254, 67, 18, { 3:9.56, 2.5:7.97, 2:6.37, 1.5:4.78 }], ['C 305×80', 305, 80, 25, { 3:11.73, 2.5:9.77, 2:7.82, 1.5:5.86 }],
+  ['C 355×110', 355, 110, 25, { 3:14.25, 2.5:11.87, 2:9.50 }]];
 const ESP_C = [1.5, 2.0, 2.5, 3.0];
 const n0 = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) ? x : 0; };
 const perfC = nom => PERF_C.find(p => p[0] === nom) || PERF_C[5];
+const espDe = nom => ESP_C.filter(t => perfC(nom)[4][t] != null);
 
 const rho = (w, t, f, k) => { if(!(f > 0) || !(w > 0)) return 1; const l = 1.052 / Math.sqrt(k) * (w / t) * Math.sqrt(f / E); return l <= 0.673 ? 1 : Math.max(0, (1 - 0.22 / l) / l); };
 
@@ -51,10 +55,11 @@ function cajon(H, B, c, t, f){
 // Revisión de la vigueta. o = { perf, t, Fy, Fu, L [m], s [m], D [kN/m² total de la zona, incluye la losa], Dlosa [kN/m² de la losa], L_ [kN/m² viva],
 //   h [mm losa total], hr [mm nervio 51], fc [MPa], con 'no'|'pernos', dP [mm], porValle, sepV [mm], apunt bool, N [mm apoyo], noEst 'dano'|'nodano'|'no', sust [% de L] }
 function vigueta(o){
-  const [nom, H, B, c] = perfC(o.perf), t = n0(o.t) || 2, Fy = n0(o.Fy) || 340, L = n0(o.L), s = n0(o.s);
+  const [nom, H, B, c, kgT] = perfC(o.perf), t = n0(o.t) || 2, Fy = n0(o.Fy) || 340, L = n0(o.L), s = n0(o.s);
   if(!(L > 0) || !(s > 0)) return { ok:false, err:'Escriba la luz de la vigueta y su separación.' };
+  if(kgT[t] == null) return { ok:false, err:`El ${nom} no se fabrica en ${t} mm (catálogo).` };
   const G = cajon(H, B, c, t, 0), Se = cajon(H, B, c, t, Fy), Ag = G.A;
-  const wv = Ag * 1e-6 * G_AC;                                   // kN/m
+  const wv = 2 * kgT[t] * 9.81 / 1000;                           // kN/m: dos C con el peso del catálogo
   const Dt = n0(o.D) * s + wv, Lt = n0(o.L_) * s, D1 = n0(o.Dlosa) * s + wv;   // D1 = losa + vigueta (sobre el acero solo si no se apuntala)
   const comb = [{ n:'1.2D + 1.6L', d:1.2, l:1.6 }, { n:'1.4D', d:1.4, l:0 }];
   const M = w => w * L * L / 8, V = w => w * L / 2;
@@ -63,7 +68,7 @@ function vigueta(o){
   const phiMs = 0.9 * Se.S * Fy / 1e6;                             // kN·m
   const cu = comb.map(k => ({ ...k, w:k.d * Dt + k.l * Lt, w1:k.d * D1 })).reduce((a, b) => b.w > a.w ? b : a);
   const Mu = M(cu.w), Vu = V(cu.w);
-  pasos.push(['Vigueta', `${nom}×${t} en cajón (2 C): A = ${Ag.toFixed(0)} mm², Ix bruto = ${(G.I / 1e6).toFixed(2)}×10⁶ mm⁴, peso ${wv.toFixed(3)} kN/m`]);
+  pasos.push(['Vigueta', `${nom}×${t} en cajón (2 C): A = ${Ag.toFixed(0)} mm², Ix bruto = ${(G.I / 1e6).toFixed(2)}×10⁶ mm⁴, peso 2 × ${kgT[t]} kg/m (catálogo) = ${wv.toFixed(3)} kN/m`]);
   pasos.push(['Sección efectiva con Fy (F.4 · B2)', `ala comprimida efectiva ${Se.beT.toFixed(1)} de ${(B - 2 * t).toFixed(1)} mm por mitad · Se = ${(Se.S / 1e3).toFixed(1)}×10³ mm³ · φMn = 0.90·Se·Fy = ${phiMs.toFixed(2)} kN·m`]);
   pasos.push(['Cargas por vigueta', `D = ${n0(o.D).toFixed(2)} kN/m² × ${s.toFixed(2)} m + ${wv.toFixed(3)} = ${Dt.toFixed(2)} kN/m · L = ${Lt.toFixed(2)} kN/m · wu = ${cu.n} = ${cu.w.toFixed(2)} kN/m`]);
   // ── Flexión ──
@@ -136,10 +141,10 @@ function vigueta(o){
 // Vigueta más liviana que cumple (para el 💡 y «Proponer»)
 function proponerVig(o){
   const ops = [];
-  for(const p of PERF_C) for(const t of ESP_C){ const r = vigueta({ ...o, perf:p[0], t }); if(r.ok && r.cumple) ops.push({ perf:p[0], t, kg:r.wv / 9.81 * 1000, r:r.ratio }); }
+  for(const p of PERF_C) for(const t of ESP_C.filter(t => p[4][t] != null)){ const r = vigueta({ ...o, perf:p[0], t }); if(r.ok && r.cumple) ops.push({ perf:p[0], t, kg:r.wv / 9.81 * 1000, r:r.ratio }); }
   return ops.sort((a, b) => a.kg - b.kg)[0] || null;
 }
 
-const api = { PERF_C, ESP_C, cajon, vigueta, proponerVig, perfC };
+const api = { PERF_C, ESP_C, espDe, cajon, vigueta, proponerVig, perfC };
 if(typeof module !== 'undefined') module.exports = api; else root.EntrepisosC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

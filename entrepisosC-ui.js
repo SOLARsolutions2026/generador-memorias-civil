@@ -126,8 +126,8 @@ function pintarEdEP(X){
   if(tipo === 'deck'){
     const vg = r.vig;
     h += `<h4 class="sub"><span class="ep-n">2</span>Viguetas metálicas (cajón de dos C formadas en frío, F.4)</h4>
-    <div class="fg g4"><div class="f"><label>Perfil C (por lado)</label>${sel('perf', EntrepisosC.PERF_C.map(p => [p[0], `${p[0]}×${p[3]}`]))}</div>
-      <div class="f"><label>Espesor t (mm)</label>${sel('t', EntrepisosC.ESP_C.map(t => [t, t.toFixed(1)]))}</div>
+    <div class="fg g4"><div class="f"><label>Perfil C (por lado)</label>${sel('perf', EntrepisosC.PERF_C.map(p => [p[0], `${p[0]} (pestaña ${p[3]})`]))}</div>
+      <div class="f"><label>Espesor t (mm)</label>${sel('t', EntrepisosC.espDe(e.perf).map(t => [t, t.toFixed(1)]))}</div>
       <div class="f"><label>Luz de la vigueta (m)</label>${inp('Lv')}</div>
       <div class="f"><label>Fy (MPa)</label>${inp('Fy', '340')}</div>
       <div class="f"><label>Apoyo N (mm)</label>${inp('N', '100')}</div>
@@ -169,7 +169,8 @@ function activarEP(X){
 }
 function activarEdEP(X, e){
   const re = () => { guardarMemoria(); pintarEdEP(X); };
-  $$('[data-epv]').forEach(i => i.onchange = () => { const k = i.dataset.epv; e[k] = k === 'nom' ? i.value.trim() : i.value.trim().replace(',', '.'); re(); });
+  $$('[data-epv]').forEach(i => i.onchange = () => { const k = i.dataset.epv; e[k] = k === 'nom' ? i.value.trim() : i.value.trim().replace(',', '.');
+    if(k === 'perf'){ const es = EntrepisosC.espDe(e.perf); if(!es.includes(+e.t)) e.t = es[es.length - 1]; } re(); });
   $$('[data-epcon]').forEach(b => b.onclick = () => { e.con = b.dataset.epcon; re(); });
   const p = $('#epProp'); if(p) p.onclick = () => { const r = calcEP(e), P = r.o && EntrepisosC.proponerVig(r.o); if(!P) return toast('Ningún perfil del catálogo cumple con esta luz: pruebe con pernos o acercando las viguetas.', 6000); e.perf = P.perf; e.t = P.t; re(); };
   const d = $('#epDel'); if(d) d.onclick = () => { if(!confirm(`¿Eliminar ${e.nom}?`)) return; X.ent = X.ent.filter(q => q !== e); selEP = X.ent[0]?.id; guardarMemoria(); paneAnexoD(); };
