@@ -413,8 +413,12 @@ function tabPPCA(X, v, ro){
   const PP = ppNiveles(X), on = usaModeloCA(X);
   const filasNiv = X.niv.map((n, i) => ({ n, i, kN:PP.niv[i], it:PP.it[i] })).sort((a, b) => nCA(b.n.z) - nCA(a.n.z));
   return `<div class="card"><div class="ct">Peso propio de la estructura desde el modelo</div>
-    <p class="hint" style="margin:0 0 8px">Suba el archivo de texto del modelo (File → Export → .s2k Text File, unidades kN, m, C). La app toma cada viga, columna y diagonal con su sección, longitud y peso unitario del material, y lo reparte por nivel según la cota de sus nudos. Es el mismo archivo que se usará después en el paso del modelo.</p>
-    ${esIng() ? `<div class="nav-btns" style="justify-content:flex-start"><label class="btn sm pri" style="cursor:pointer">⬆ ${X.pp ? 'Cambiar el modelo' : 'Subir el modelo'}<input type="file" id="caS2k" accept=".s2k,.$2k,.txt" hidden/></label>${X.pp ? `<span class="hint">${esc(X.pp.nombre)} · ${new Date(X.pp.fecha).toLocaleDateString('es-CO')} · ${X.pp.n} elementos</span>` : ''}</div>` : ''}
+    <p class="hint" style="margin:0 0 8px">El modelo se sube en el Anexo C. Allá, en «C-5 Secciones asignadas al modelo», el botón «➜ Usar este peso en el Anexo A» trae aquí cada viga, columna y diagonal con su sección, longitud y peso unitario del material, repartida por nivel según la cota de sus nudos.</p>
+    ${(() => { const C = S.m.anexos?.C, fa = C?.archivo;
+      if(!X.pp) return `<div class="nav-btns" style="justify-content:flex-start"><button class="btn sm pri" type="button" id="caIrC">${fa ? '→ Ir al Anexo C para usar el peso del modelo' : '→ Ir al Anexo C para subir el modelo'}</button></div>`;
+      const viejo = fa && fa.fecha !== X.pp.fecha;
+      return `<div class="nav-btns" style="justify-content:flex-start;flex-wrap:wrap"><span class="hint">Peso tomado de <b>${esc(X.pp.nombre)}</b> · ${new Date(X.pp.fecha).toLocaleDateString('es-CO')} · ${X.pp.n} elementos</span><button class="btn sm" type="button" id="caIrC">→ Anexo C</button></div>
+        ${viejo ? `<div class="aviso">El modelo del Anexo C cambió después de tomar este peso (${esc(fa.nombre)}). Vaya al Anexo C y use de nuevo «➜ Usar este peso en el Anexo A».</div>` : ''}`; })()}
     ${X.pp ? `<div class="fg g3" style="margin-top:8px">
       <div class="f"><label>Columnas y diagonales</label><select id="caColRep" ${ro}>${[['mitad','Mitad al nivel de abajo y mitad al de arriba'],['abajo','Todo al nivel de abajo (el que la sostiene)'],['arriba','Todo al nivel de arriba']].map(([k, t]) => `<option value="${k}" ${(X.colRep || 'mitad') === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="hint">El software reparte la masa mitad y mitad</div></div>
       <div class="f" style="align-self:end"><label class="chk" style="margin:0"><input type="checkbox" id="caPPon" ${on ? 'checked' : ''} ${ro}/> Usar este peso en el peso sísmico W</label><div class="hint">Reemplaza las vigas y columnas escritas a mano</div></div>
@@ -453,19 +457,12 @@ function tabResCA(X, v, ro){
     <div class="hint">Muros completos al nivel que los sostiene. ${mod ? `Peso propio del modelo con columnas «${{ mitad:'mitad y mitad', abajo:'al nivel de abajo', arriba:'al nivel de arriba' }[X.colRep || 'mitad']}». ` : 'Sin modelo: vigas y columnas de «Elementos aparte». '}Cvx con k = 1 de referencia; el paso del sismo lo recalcula con el periodo.</div>
   </div>`;
 }
-async function cargarModeloCA(f){
-  const X = datosCA(); if(!f) return;
-  if(!/\.(\$2k|s2k|txt)$/i.test(f.name)) return toast('Ese archivo no es un modelo en texto (.s2k / .$2k).', 4500);
-  try{
-    toast('Leyendo el modelo…', 15000);
-    const t = await f.text(), P = ppDeTexto(t); if(P.error) return toast(P.error, 6000);
-    // se guarda igual que en el paso del modelo (anexos.C) para no subirlo dos veces después
-    const path = `${S.m.id}/modelo-sap.s2k`; await subir(path, new Blob([t], { type:'text/plain' }), 'text/plain');
-    const fecha = new Date().toISOString();
-    try{ const M = AnexoC.analizar(t); if(M.ok){ const C = datosC(); delete M.tablas; C.modelo = M; C.archivo = { nombre:f.name, path, fecha, kb:Math.round(f.size / 1024) }; C.sinPeso = null; } }catch(e){ console.warn(e); }
-    X.pp = { nombre:f.name, fecha, kb:Math.round(f.size / 1024), n:P.n, sinG:P.sinG, g:P.g }; if(X.ppOn == null) X.ppOn = true;
-    guardarMemoria(); toast(`Modelo leído: ${P.n} elementos.`); paneConcretoCA();
-  }catch(e){ err(e, 'No se pudo cargar el modelo'); }
+// Peso propio por nivel desde el modelo del Anexo C (29-dic, pedido de Amo: el modelo se sube SOLO en el Anexo C,
+// y desde allá se manda el peso al Anexo A, como el peso propio del metálico va al Anexo B)
+function pesoModeloACA(t, C){
+  const X = datosCA(), P = ppDeTexto(t); if(P.error) return toast(P.error, 6000);
+  X.pp = { nombre:C.archivo.nombre, fecha:C.archivo.fecha, kb:C.archivo.kb, n:P.n, sinG:P.sinG, g:P.g }; X.ppOn = true;
+  guardarMemoria(); return X;
 }
 function losaRevHTML(X, v){
   const c = v.com; if(!['colmena','placa','deck'].includes(c.losa)) return '';
@@ -504,7 +501,7 @@ function activarCA(X){
   const ent = (el, fn) => { el.oninput = () => { fn(el.value); g(); clearTimeout(activarCA.t); activarCA.t = setTimeout(redibujarCA, 500); }; };
   const on = (q, f, ev = 'onclick') => { const el = $(q); if(el) el[ev] = f; };
   $$('[data-tabca]').forEach(b => b.onclick = () => { tabCA = b.dataset.tabca; paneConcretoCA(); });
-  on('#caS2k', e => cargarModeloCA(e.target.files[0]), 'onchange');
+  on('#caIrC', () => renderWS('C'));
   on('#caColRep', e => { X.colRep = e.target.value; g(); paneConcretoCA(); }, 'onchange');
   on('#caPPon', e => { X.ppOn = e.target.checked; g(); paneConcretoCA(); }, 'onchange');
   $$('[data-canv]').forEach(b => b.onclick = () => { X.act = +b.dataset.canv; S.caMu = null; g(); paneConcretoCA(); });

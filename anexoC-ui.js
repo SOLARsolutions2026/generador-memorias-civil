@@ -36,7 +36,6 @@ async function cargarModeloC(f){
     await subir(path, new Blob([t], { type:'text/plain' }), 'text/plain');
     C.archivo = { nombre:f.name, path, fecha:new Date().toISOString(), kb:Math.round(f.size / 1024), firma };
     delete M.tablas; C.modelo = M; C.sinPeso = null; _txtSap = { path, fecha:C.archivo.fecha, t };
-    if(S.m.tipo === 'concreto' && typeof ppDeTexto === 'function'){ const X = datosCA(), P = ppDeTexto(t); if(!P.error){ X.pp = { nombre:f.name, fecha:C.archivo.fecha, kb:C.archivo.kb, ...P }; if(X.ppOn === undefined) X.ppOn = true; } }
     guardarMemoria(); toast(`Modelo leído: ${M.nudos.n} nudos, ${M.frames} elementos.`); renderWS('C');
   }catch(e){ err(e, 'No se pudo cargar el modelo'); }
 }
@@ -125,7 +124,10 @@ function paneAnexoC(){
           `<label class="chk"><input type="checkbox" data-sp="${esc(s.s)}" ${ex.has(s.s) ? '' : 'checked'} ${ro_}/> ${ex.has(s.s) ? 'No' : 'Sí'}</label>`]))}
         <div class="wtot"><span>Peso propio del modelo</span><span>${fx(pp,2)} kN (${fx(pp*1000/AnexoA.G,0)} kg)</span></div>
         <div class="hint" style="margin-top:6px">Peso = área de la sección × longitud × peso unitario del material. ${S.m.tipo === 'concreto' ? 'El peso por nivel que entra en el peso sísmico está en el Anexo A, pestaña «Peso propio del modelo».' : 'Los rieles se quitan por defecto porque su peso ya está en las cargas del Anexo A.'}${M.secciones.some(s => s.sinLong) ? ' <b>El archivo no trae la tabla de conectividad: no se pudo calcular la longitud.</b>' : ''}</div>
-        ${esIng() && bOn && S.m.tipo !== 'concreto' ? `<button class="btn sm grn" type="button" id="aB" style="margin-top:8px">➜ Usar este peso en el Anexo B (bloque ②)</button>` : ''}</div>`;
+        ${esIng() && bOn && S.m.tipo !== 'concreto' ? `<button class="btn sm grn" type="button" id="aB" style="margin-top:8px">➜ Usar este peso en el Anexo B (bloque ②)</button>` : ''}
+        ${S.m.tipo === 'concreto' ? (() => { const pp = S.m.anexos?.CA?.pp, al = pp && pp.fecha === C.archivo.fecha;
+          return `<div class="nav-btns" style="justify-content:flex-start;margin-top:8px;flex-wrap:wrap">${esIng() ? `<button class="btn sm grn" type="button" id="aA">➜ Usar este peso en el Anexo A (peso sísmico por nivel)</button>` : ''}
+            <span class="hint">${al ? '✓ El Anexo A ya usa el peso de este modelo.' : pp ? 'El Anexo A tiene el peso de un modelo anterior.' : 'El Anexo A todavía no usa el peso del modelo.'}</span></div>`; })() : ''}</div>`;
     const cg = (rows) => tabla(['Patrón','Dirección','Carga','Elementos','Cuáles'], rows);
     h += `<div class="card"><div class="ct">C-6 Cargas asignadas a los elementos</div>
         <h4 class="sub">Distribuidas</h4>${M.dist.length ? cg(M.dist.map(d => [esc(d.pat), esc(dirTxt(d)), `${fx(d.a,3)}${d.b !== d.a ? ' → ' + fx(d.b,3) : ''} kN/m`, String(d.n), `<span class="ids">${esc(d.ids)}</span>`])) : '<p class="muted">No hay.</p>'}
@@ -162,6 +164,11 @@ function paneAnexoC(){
   $('#notaImgC').oninput = e => { C.notaImg = e.target.value; guardarMemoria(); };
   activarFuerzas(C, M); activarDerivas(C, M);
   $$('[data-sp]').forEach(i => i.onchange = () => { const ex = new Set(sinPesoC(C)); i.checked ? ex.delete(i.dataset.sp) : ex.add(i.dataset.sp); C.sinPeso = [...ex]; guardarMemoria(); paneAnexoC(); });
+  if($('#aA')) $('#aA').onclick = async () => {
+    try{ toast('Leyendo el modelo…', 15000); const X = pesoModeloACA(await textoModelo(C), C); if(!X) return;
+      const W = ppNiveles(X), tot = W.niv.reduce((a, v) => a + v, 0);
+      toast(`Listo: ${fx(tot,1)} kN de peso propio repartidos por nivel en el Anexo A.${W.sin > 0.01 ? ' Hay elementos sin nivel: revise las alturas.' : ''}`, 5000); paneAnexoC();
+    }catch(e){ err(e, 'No se pudo leer el modelo'); } };
   if($('#aB')) $('#aB').onclick = () => {
     const B = datosB(), pp = AnexoC.pesoPropio(M, sinPesoC(C));
     B.estructura.modo = 'sap'; B.estructura.sapKN = String(pp); B.estructura.sapFuente = `modelo ${C.archivo.nombre} (Anexo C)`;
