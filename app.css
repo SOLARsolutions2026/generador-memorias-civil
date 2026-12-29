@@ -958,3 +958,17 @@ th.n{text-align:right}
 .ca-tachar td{color:#9ca3af}.ca-tachar input,.ca-tachar select{opacity:.55}
 .ca-sub td{background:#f3f4f6}
 .ca-rev{margin-bottom:10px}.ca-rev>b{display:block;margin:6px 0 -4px;color:#1e3a8a}
+
+/* Dibujo de referencia de lo común del piso (concreto, 29-dic) */
+.ca-figs{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin:6px 0 10px}
+.ca-figs figure{margin:0;flex:1 1 560px;max-width:760px;background:#fafbfc;border:1px solid #e3e7ec;border-radius:10px;padding:8px}
+.ca-figs figure.luz{flex:0 1 300px}
+.ca-figs figcaption{font-size:11px;color:#667;text-align:center;margin-top:2px}
+.ca-svg{width:100%;height:auto;display:block}
+.ca-svg .ct1{font-size:11px;font-weight:600;fill:#1f2d3d}
+.ca-svg .ct2{font-size:9.5px;fill:#5c6773}
+.ca-svg .cq{font-size:9px;fill:#666}
+.ca-svg .cp{transition:opacity .15s}
+.ca-figs:has(.cp.on) .cp:not(.on){opacity:.35}
+.ca-svg .cp.on .ct1{fill:#c0392b}
+.ca-svg .cp.on path[stroke="#7a8794"]{stroke:#c0392b;stroke-width:1.2}

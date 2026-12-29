@@ -142,6 +142,95 @@ function losaChkCA(X, c, z){
   if(luz > M.vib) av.push(`Luz mayor que la recomendada por vibraciones (${M.vib} m)`);
   return { dem:sob, cap, ok:cap != null && sob <= cap + 0.5, txt:`Sobreimpuesta total (muerta sin la losa + viva) con h = ${c.hd || 100} mm`, av };
 }
+
+/* Dibujo de referencia de lo común del piso (29-dic, pedido de Amo: «pon una imagen de referencia para entender estas opciones»):
+   corte del piso con cada capa rotulada con el nombre de su casilla y su valor, y la luz de la losa entre apoyos.
+   Al poner el cursor en una casilla se resalta su capa (data-cp). Escala exagerada: solo es de referencia. */
+const CP_DE = { acab:'acab', acabV:'acab', bT:'acab', bG:'acab', bE:'acab', bP:'acab', mort:'mort', losa:'losa', wlV:'losa', wl:'losa', e:'losa', hd:'losa',
+  pfTA:'perf', tp:'torta', luz:'luz', cielo:'cielo', cieloV:'cielo', otras:'otras' };
+function svgCapasCA(X, c){
+  const C = comunCA(X, c), L = c.losa || 'colmena', pf = L === 'colmena' || L === 'placa';
+  const x0 = 14, x1 = 300, xl = 345, kn = v => `${fCA(v)} kN/m²`;
+  const lab = [], o = [];
+  const rot = (cp, ya, yb, t1, t2) => lab.push({ cp, ya, yb, t1, t2 });
+  // acabado (baldosa + pega)
+  const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], hayAc = !!c.acab;
+  let y = 16;
+  if(hayAc){
+    let b = ''; for(let x = x0; x < x1; x += 26) b += `<rect x="${x}" y="${y}" width="${Math.min(25, x1 - x)}" height="7" fill="#8fb8cc" stroke="#5d8aa0" stroke-width=".6"/>`;
+    o.push(`<g class="cp" data-cp="acab">${b}<rect x="${x0}" y="${y + 7}" width="${x1 - x0}" height="5" fill="#d9cfb4" stroke="#a99d7c" stroke-width=".6"/></g>`);
+    rot('acab', y + 6, 0, 'Acabado de piso', c.acab === 'propia' ? `baldosa ${nCA(c.bE ?? 10)} mm + pega ${nCA(c.bP ?? 12)} mm · ${kn(C.acab)}` : `incluye su mortero de pega · ${kn(C.acab)}`);
+  } else { o.push(`<g class="cp" data-cp="acab"><rect x="${x0}" y="${y}" width="${x1 - x0}" height="12" fill="none" stroke="#999" stroke-dasharray="3 3"/></g>`); rot('acab', y + 6, 0, 'Acabado de piso', 'ninguno'); }
+  y += 12;
+  // mortero de nivelación
+  const hayM = nCA(c.mort) > 0;
+  o.push(`<g class="cp" data-cp="mort"><rect x="${x0}" y="${y}" width="${x1 - x0}" height="7" ${hayM ? 'fill="#ecdca6" stroke="#b9a560"' : 'fill="#fff" stroke="#aaa" stroke-dasharray="3 3"'} stroke-width=".7"/></g>`);
+  rot('mort', y + 4, 0, 'Mortero de nivelación', hayM ? `${nCA(c.mort)} mm · ${kn(C.mort)}` : 'no aplica (torta nivelada)');
+  y += 7;
+  const ys = y; let yb;
+  const conc = (x, yy, w, h) => `<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="#cdd2d8" stroke="#8a929b" stroke-width=".7"/>`;
+  if(pf){
+    const pfx = [40, 165, 290];
+    o.push(`<g class="cp" data-cp="torta">${conc(x0, y, x1 - x0, 14)}</g>`);
+    rot('torta', y + 7, 0, 'Torta de concreto', `${nCA(c.tp || 4)} cm`);
+    y += 14;
+    let bl = ''; const blq = (a, b) => { bl += `<rect x="${a}" y="${y}" width="${b - a}" height="32" fill="#dc9a68" stroke="#a5643a" stroke-width=".7"/>`;
+      for(let k = 0; k < 2; k++) for(let q = a + 6; q + 14 < b; q += 22) bl += `<rect x="${q}" y="${y + 5 + k * 13}" width="14" height="9" fill="#b9774a" opacity=".55"/>`; };
+    blq(x0, pfx[0] - 7); blq(pfx[0] + 7, pfx[1] - 7); blq(pfx[1] + 7, pfx[2] - 7); blq(pfx[2] + 7, x1);
+    o.push(`<g class="cp" data-cp="losa">${bl}</g>`);
+    let pe = ''; for(const px of pfx) pe += `<path d="M${px - 13} ${y + 34} H${px - 6} V${y + 14} H${px + 6} V${y + 34} H${px + 13}" fill="none" stroke="#2f3d4c" stroke-width="2.4" stroke-linejoin="round"/>`;
+    o.push(`<g class="cp" data-cp="perf">${pe}</g>`);
+    rot('losa', y + 14, 0, 'Bloque (aligeramiento)', `losa completa ${kn(C.losa)}`);
+    rot('perf', y + 28, 0, L === 'colmena' ? 'Perfil Colmena' : 'Perfil de placa fácil', L === 'colmena' ? `${c.pfT || '1.5'} mm · cada 0.89 m` : 'cada 0.89 m');
+    yb = y + 35;
+    o.push(`<g class="hint-cota"><path d="M${pfx[0]} ${yb + 9} H${pfx[1]}" stroke="#666" stroke-width=".7"/><path d="M${pfx[0]} ${yb + 5} v8 M${pfx[1]} ${yb + 5} v8" stroke="#666" stroke-width=".7"/><text x="${(pfx[0] + pfx[1]) / 2}" y="${yb + 20}" text-anchor="middle" class="cq">0.89 m</text></g>`);
+  } else if(L === 'deck'){
+    const h = 46, yl = y + h; let d = `M${x0} ${yl - 20}`;
+    for(let x = x0; x < x1; x += 60) d += ` H${Math.min(x + 18, x1)} L${Math.min(x + 26, x1)} ${yl} H${Math.min(x + 44, x1)} L${Math.min(x + 52, x1)} ${yl - 20} H${Math.min(x + 60, x1)}`;
+    o.push(`<g class="cp" data-cp="losa"><path d="M${x0} ${y} H${x1} V${yl} H${x0} Z" fill="#cdd2d8" stroke="#8a929b" stroke-width=".7"/><path d="${d} V${yl + 2} H${x0} Z" fill="#fff"/><path d="${d}" fill="none" stroke="#2f3d4c" stroke-width="2"/></g>`);
+    rot('losa', y + 10, 0, 'Espesor total h', `${c.hd || 100} mm · ${kn(C.losa)}`);
+    rot('losa', yl - 8, 0, 'Lámina metaldeck 2"', 'cal. 22, trabaja con el concreto');
+    yb = yl + 2;
+  } else if(L === 'maciza'){
+    let r = ''; for(let x = x0 + 12; x < x1; x += 24) r += `<circle cx="${x}" cy="${y + 26}" r="2.4" fill="#2f3d4c"/>`;
+    o.push(`<g class="cp" data-cp="losa">${conc(x0, y, x1 - x0, 32)}${r}</g>`); rot('losa', y + 16, 0, 'Espesor de la losa', `${fCA(nCA(c.e))} m × 24 kN/m³ = ${kn(C.losa)}`); yb = y + 32;
+  } else if(L === 'aligerada'){
+    let g = conc(x0, y, x1 - x0, 10); for(const vx of [30, 130, 230]) g += conc(vx, y + 10, 18, 30); for(const [a, b] of [[48, 130], [148, 230], [248, x1]]) g += `<rect x="${a}" y="${y + 10}" width="${b - a}" height="30" fill="#f3f1ea" stroke="#bbb" stroke-dasharray="3 2"/>`;
+    o.push(`<g class="cp" data-cp="losa">${g}</g>`); rot('losa', y + 20, 0, 'Losa aligerada', `torta + viguetas + aligeramiento · ${kn(C.losa)}`); yb = y + 40;
+  } else {
+    o.push(`<g class="cp" data-cp="losa">${conc(x0, y, x1 - x0, 12)}</g>`); rot('losa', y + 6, 0, 'Losa', kn(C.losa)); yb = y + 12;
+  }
+  // otras muertas (ductos colgados) y cielo raso
+  const ci = CIELOS_CA.find(a => a[0] === (c.cielo || '')) || CIELOS_CA[0], yc = yb + 46;
+  const hayO = nCA(c.otras) > 0;
+  o.push(`<g class="cp" data-cp="otras"><path d="M236 ${yb} V${yb + 14} M260 ${yb} V${yb + 14}" stroke="#777"/><rect x="226" y="${yb + 14}" width="44" height="14" rx="3" ${hayO ? 'fill="#b8c2cf" stroke="#6b7685"' : 'fill="#fff" stroke="#aaa" stroke-dasharray="3 2"'}/></g>`);
+  rot('otras', yb + 21, 0, 'Otras muertas', hayO ? `ductos, instalaciones · ${kn(C.otras)}` : 'ductos, instalaciones (0)');
+  const hayC = !!c.cielo;
+  o.push(`<g class="cp" data-cp="cielo">${hayC ? [60, 140, 200, 290].map(x => `<path d="M${x} ${yb} V${yc}" stroke="#999" stroke-width=".7"/>`).join('') : ''}<rect x="${x0}" y="${yc}" width="${x1 - x0}" height="5" ${hayC ? 'fill="#f6f6f6" stroke="#777"' : 'fill="none" stroke="#aaa" stroke-dasharray="3 3"'}/></g>`);
+  rot('cielo', yc + 3, 0, 'Cielo raso', hayC ? `${ci[1]} · ${kn(C.cielo)} (solo zonas con cielo)` : 'ninguno');
+  // rótulos con líneas guía (casillas espaciadas para que no se monten)
+  // rótulos en casillas fijas de 30 px (dos líneas) para que no se monten; la línea guía va de la capa a su casilla
+  const paso = 30, H = Math.max(yc + 14, 8 + lab.length * paso);
+  const txt = lab.map((r, i) => { const ty = 8 + i * paso, ly = ty + 11;
+    return `<g class="cp" data-cp="${r.cp}"><path d="M${x1 - 4} ${r.ya} H${x1 + 8} L${xl - 8} ${ly - 4} H${xl - 3}" fill="none" stroke="#7a8794" stroke-width=".7"/><circle cx="${x1 - 4}" cy="${r.ya}" r="1.8" fill="#7a8794"/>
+      <text x="${xl}" y="${ly}" class="ct1">${esc(r.t1)}</text><text x="${xl}" y="${ly + 12}" class="ct2">${esc(r.t2)}</text></g>`; });
+  const Hf = H + 4;
+  return `<svg viewBox="0 0 600 ${Hf}" class="ca-svg">${o.join('')}${txt.join('')}</svg>`;
+}
+function svgLuzCA(c){
+  const L = c.losa, luz = nCA(c.luz), t = luz > 0 ? `${fCA(luz)} m` : '(escríbala)';
+  const sl = L === 'deck' ? '<path d="M40 52 H260" stroke="#2f3d4c" stroke-width="2"/>' : '<path d="M40 54 H260" stroke="#2f3d4c" stroke-width="2.4"/>';
+  return `<svg viewBox="0 0 300 150" class="ca-svg"><g class="cp" data-cp="luz">
+    <rect x="20" y="56" width="40" height="34" fill="#cdd2d8" stroke="#8a929b"/><rect x="240" y="56" width="40" height="34" fill="#cdd2d8" stroke="#8a929b"/>
+    <rect x="28" y="90" width="24" height="40" fill="#e3e6ea" stroke="#aab"/><rect x="248" y="90" width="24" height="40" fill="#e3e6ea" stroke="#aab"/>
+    <rect x="20" y="36" width="260" height="16" fill="#e4e7eb" stroke="#8a929b"/>${sl}
+    <text x="150" y="30" text-anchor="middle" class="ct2">${L === 'deck' ? 'lámina apoyada' : 'perfiles apoyados'} en las vigas</text>
+    <text x="40" y="106" text-anchor="middle" class="cq">viga</text><text x="260" y="106" text-anchor="middle" class="cq">viga</text>
+    <path d="M40 118 H260" stroke="#c0392b" stroke-width="1"/><path d="M40 112 v12 M260 112 v12" stroke="#c0392b"/>
+    <path d="M40 118 l8 -3 v6 Z M260 118 l-8 -3 v6 Z" fill="#c0392b"/>
+    <text x="150" y="114" text-anchor="middle" class="ct1" fill="#c0392b">Luz de la losa = ${t}</text>
+    <text x="150" y="142" text-anchor="middle" class="ct2">entre ejes de los apoyos</text></g></svg>`;
+}
 const otroKN = o => o.t === 'conc' ? G_CONC * nCA(o.b) * nCA(o.h) * nCA(o.ml) : nCA(o.cant) * nCA(o.pu);
 /* Peso propio del modelo (29-dic, pedido de Amo: «que pueda cargar el modelo y extraer los elementos para sacar ese peso, como en el
    otro diseño»): del archivo de texto del software se toma cada elemento tipo pórtico con su área, longitud y γ del material y se
@@ -254,6 +343,8 @@ function tabMuertaCA(X, v, ro){
       ${inC('cieloV', 'Peso del cielo raso (kN/m²)', { ph:fCA(ci[2]), h:'Vacío = el de la tabla' })}
       ${inC('otras', 'Otras muertas (kN/m²)', { ph:'0', h:'Ductos, instalaciones…' })}
     </div>
+    <div class="ca-figs"><figure>${svgCapasCA(X, c)}<figcaption>Corte del piso (referencia, sin escala)</figcaption></figure>
+      ${C.auto != null ? `<figure class="luz">${svgLuzCA(c)}<figcaption>Luz de la losa</figcaption></figure>` : ''}</div>
     <div class="wtot">Losa + acabado + mortero + otras = <b>${fCA(C.base)} kN/m²</b> para todas las zonas · cielo raso ${fCA(C.cielo)} kN/m² en las zonas que lo tienen</div>
   </div>
 
@@ -402,6 +493,9 @@ function redibujarCA(){
   if(sel){ const el = $(sel); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(e){} } }
 }
 function activarCA(X){
+  const pinta = k => $$('.ca-figs .cp').forEach(e => e.classList.toggle('on', !!k && e.dataset.cp === k));
+  $$('[data-cac]').forEach(el => { const k = CP_DE[el.dataset.cac]; el.addEventListener('focus', () => pinta(k)); el.addEventListener('mouseenter', () => pinta(k)); el.addEventListener('blur', () => pinta(null)); });
+  $$('.ca-figs .cp').forEach(e => { e.onmouseenter = () => pinta(e.dataset.cp); e.onmouseleave = () => pinta(null); });
   if(!esIng()) return;
   const v = X.niv[X.act], g = () => { guardarMemoria(); };
   const ent = (el, fn) => { el.oninput = () => { fn(el.value); g(); clearTimeout(activarCA.t); activarCA.t = setTimeout(redibujarCA, 500); }; };
