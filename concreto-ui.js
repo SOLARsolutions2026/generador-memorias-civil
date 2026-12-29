@@ -294,7 +294,7 @@ function estadoConcretoCA(){
   return X.niv.length && X.niv.every(v => nCA(v.z) > 0 || X.niv.length > 1) && X.niv.every(v => v.zonas.length && v.zonas.every(z => nCA(z.A) > 0)) ? 'ok' : 'wip';
 }
 const STEPS_CON = () => [...STEPS.filter(s => ['ficha','revisiones','portada'].includes(s.id)),
-  { id:'CA', ph:'Cargas', n:'A', t:'Avalúo de cargas por nivel', s:'Muerta, viva, peso propio y resumen' },
+  { id:'CA', ph:'Cálculos', n:'A', t:'Anexo A — Avalúo de cargas', s:'Muerta, viva, peso propio y resumen' },
   { id:'B', ph:'Cálculos', n:'B', t:'Anexo B — FHE', s:'Sismo de varios pisos' }];
 
 // Pestañas como el Anexo A del diseño metálico (pedido de Amo 29-dic)
