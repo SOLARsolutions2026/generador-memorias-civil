@@ -115,7 +115,7 @@ function listaVC(X){
   }
   return h;
 }
-const okP = (ok, r) => `<span class="pill ${ok ? (r != null && r > 0.9 ? 'pend' : 'ok') : 'no'}">${r != null && isFinite(r) ? fx(r, 2) : ok ? '✓' : '✗'}</span>`;
+const okPVC = (ok, r) => `<span class="pill ${ok ? (r != null && r > 0.9 ? 'pend' : 'ok') : 'no'}">${r != null && isFinite(r) ? fx(r, 2) : ok ? '✓' : '✗'}</span>`;
 function pintarEdVC(X){
   const v = X.vigas.find(q => q.id === selVC), box = $('#vcEd'); if(!v || !box) return;
   const ro = esIng() ? '' : 'disabled', R = calcVC(X, v), sis = sisVC(v), dem = v.dem || [];
@@ -137,7 +137,7 @@ function pintarEdVC(X){
     </div>
     ${R.err ? `<div class="note red">${esc(R.err)}</div>` : ''}
     ${svgVigaVC(v, R, vanoVC)}
-    <div class="ca-pl">${dem.map((t, k) => `<button type="button" class="btn sm ${k === vanoVC ? 'pri' : ''}" data-vano="${k}">${esc(t.nom)} ${R.vanos[k] ? okP(R.vanos[k].cumple, R.vanos[k].ratio) : ''}</button>`).join('')}</div>
+    <div class="ca-pl">${dem.map((t, k) => `<button type="button" class="btn sm ${k === vanoVC ? 'pri' : ''}" data-vano="${k}">${esc(t.nom)} ${R.vanos[k] ? okPVC(R.vanos[k].cumple, R.vanos[k].ratio) : ''}</button>`).join('')}</div>
     <p class="hint">Elementos del modelo: ${esc(v.frames || '')} · sección ${esc(v.sec || '')}</p></div>`;
   if(!q){ box.innerHTML = h; return; }
   const vol = d.tipo !== 'vano', bast = { supI:'supI', supD:'supD', infC:'infC' };
@@ -149,7 +149,7 @@ function pintarEdVC(X){
     const malos = q.chk.filter(c => c.sk === x.k && !c.ok);
     return `<tr><td>${esc(f.t)}</td><td class="n">${fx(f.Mu, 1)}</td><td class="n">${f.Ar == null ? '<span class="no-t">no alcanza</span>' : fx(f.Ar, 0)}</td><td>${inp}</td>
       <td class="n">${fx(VigasC.parseBarras(VigasC.txtBarras(f.T.capas)).As, 0)}</td><td class="n">${fx(f.F.phiMn, 1)}</td><td class="n">${f.F.et != null ? fx(f.F.et, 4) : '—'}</td>
-      <td>${okP(okAll, c?.ratio)}${malos.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, malos)) : ''}${malos.length ? `<div class="hint no-t">${malos.map(m => esc(m.t.split(' — ')[0])).join(', ')}</div>` : ''}</td></tr>`; };
+      <td>${okPVC(okAll, c?.ratio)}${malos.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, malos)) : ''}${malos.length ? `<div class="hint no-t">${malos.map(m => esc(m.t.split(' — ')[0])).join(', ')}</div>` : ''}</td></tr>`; };
   h += `<div class="card"><div class="ct">Flexión por sección · ${esc(d.nom)}</div><div class="tw"><table class="t">
     <thead><tr><th>Sección</th><th class="n">Mu (kN·m)</th><th class="n">As req. (mm²)</th><th>Barras</th><th class="n">As (mm²)</th><th class="n">φMn (kN·m)</th><th class="n">εt</th><th>Resultado</th></tr></thead>
     <tbody>${Object.values(q.fl).map(fila).join('')}</tbody></table></div>
@@ -159,7 +159,7 @@ function pintarEdVC(X){
     ${q.est.map((z, i) => { const key = i === 0 ? 'sA' : 'sC', malos = q.chk.filter(c => c.zona === z.nom && !c.ok);
       return `<tr><td>${esc(z.nom)}${z.conf ? ' <span class="pill gray">confinada</span>' : ''}</td><td class="n">${fx(z.Vu, 1)}</td><td class="n">${fx(z.Vc, 1)}</td><td class="n">${isFinite(z.sCalc) ? fx(z.sCalc, 0) : '—'}</td>
       <td><input data-vcs="${key}" value="${esc(vv[key] || '')}" placeholder="${fx(z.sCons, 0)}" style="width:70px" inputmode="decimal" ${ro}/> <span class="hint">${esc(v.est || X.est)} · ${esc(v.ramas || X.ramas)} ramas</span></td>
-      <td class="n">${fx(z.phiVn, 1)}</td><td>${okP(!malos.length, z.ratio)}${malos.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, malos)) : ''}${malos.length ? `<div class="hint no-t">${malos.map(m => esc(m.t.split(' — ')[0])).join(', ')}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+      <td class="n">${fx(z.phiVn, 1)}</td><td>${okPVC(!malos.length, z.ratio)}${malos.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, malos)) : ''}${malos.length ? `<div class="hint no-t">${malos.map(m => esc(m.t.split(' — ')[0])).join(', ')}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
     <p class="hint">${q.Vsis ? `Cortante por capacidad: Ve = (${sis === 'DES' ? 'Mpr' : 'Mn'}₁ + ${sis === 'DES' ? 'Mpr' : 'Mn'}₂)/ln + Vg = ${fx(q.Vsis, 1)} + ${fx(q.Vg, 1)} kN (${sis === 'DES' ? 'C.21.5.4, 1.25fy' : 'C.21.3.3, fy'}).${d.vgSeg ? ' Vg sale del mayor cortante sin sismo (lado seguro): exporte los patrones de muerta y viva para afinarlo.' : ''} ` : ''}Vacío = la app baja la separación calculada a un múltiplo de 25 mm.</p></div>`;
   const otros = q.chk.filter(c => ['sis', 'def'].includes(c.g) || (c.g === 'cort' && !c.zona));
   const fmtv = (c, val) => val == null || !isFinite(val) ? '—' : c.fmt === 0 ? fx(val, 0) : c.fmt === 4 ? fx(val, 4) : fx(val, 2);
