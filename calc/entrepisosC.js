@@ -264,6 +264,114 @@ function maciza(o){
   return { ok:true, dirs:'2', def:DEF, h, d:da, da, db:dbb, la, lb, m, caso, nl, ns, wu, wD, wL, qa, qb, Va, Vb, pos, chk, pasos, av, ratio:Math.max(...chk.filter(c => !c.aviso).map(c => c.ratio)), Asmin };
 }
 
-const api = { PERF_C, ESP_C, espDe, maciza, coef139, TAB139, CASO139, BAR_L, cajon, vigueta, proponerVig, perfC };
+// ── Losa aligerada (nervada) en una dirección, C.8.13 (29-dic, decisiones de Amo: solo una dirección, UNA barra por nervio abajo y una
+// arriba en los apoyos, flejes en S solo de armado → el cortante lo toma el concreto con 1.1·Vc). Límites de C.8.13 POR CONFIRMAR con el texto.
+// o = { h, hf, bwS, bwI [mm], s [m entre ejes], alig casetón|icopor|arcilla, wAl [kN/m² del aligeramiento], ln [m luz libre], tramo, nV, apExt,
+//   barI, barS, barL (malla de la loseta), rec [mm, 20], fc, fy, D, L [kN/m²], noEst, sust, xi }
+const BAR_N = { '#3':[9.5, 71], '#4':[12.7, 129], '#5':[15.9, 199], '#6':[19.1, 284], '#7':[22.2, 387] };
+const MALLA_L = { 'Ø4':[4, 12.6], 'Ø5':[5, 19.6], 'Ø6':[6, 28.3], '#3':[9.5, 71] };
+function aligerada(o){
+  const h = n0(o.h) || 350, hf = n0(o.hf) || 50, bwS = n0(o.bwS) || 120, bwI = n0(o.bwI) || 100, sM = n0(o.s) || 0.8, s = sM * 1000;
+  const rec = n0(o.rec) || 20, fc = n0(o.fc) || 21, fy = n0(o.fy) || 420, dS = 6.4;
+  const bI = BAR_N[o.barI] ? o.barI : '#4', bS = BAR_N[o.barS] ? o.barS : '#4', [dbI, AsI] = BAR_N[bI], [dbS, AsS] = BAR_N[bS];
+  const ln = n0(o.ln), tr = o.tramo || 'extremo', mas3 = (+o.nV || 3) > 2, ext = o.apExt || 'viga';
+  if(!(ln > 0)) return { ok:false, err:'Escriba la luz libre de los nervios.' };
+  if(!(h > hf && s > bwS)) return { ok:false, err:'Revise la geometría: h debe ser mayor que la loseta y la separación mayor que el ancho del nervio.' };
+  const bwP = (bwS + bwI) / 2, hw = h - hf, chk = [], pasos = [], av = [], pos = [];
+  const add = (g, t, dem, cap, u, ref, x = {}) => chk.push({ g, t, dem, cap, u, ref, ratio:cap > 0 ? dem / cap : 99, ...x });
+  // peso propio con esta geometría (para comparar con el Anexo A)
+  const wGeo = 24 * (hf + hw * bwP / s) / 1000 + n0(o.wAl);
+  const D = n0(o.D), L = n0(o.L), wu = Math.max(1.2 * D + 1.6 * L, 1.4 * D), w = wu * sM, l2 = w * ln * ln;   // kN/m por nervio
+  pasos.push(['Cargas por nervio', `D = ${D.toFixed(2)} kN/m² (con la losa) · L = ${L.toFixed(2)} kN/m² · wu = máx(1.2D + 1.6L; 1.4D) = ${wu.toFixed(2)} kN/m² × s ${sM.toFixed(2)} m = ${w.toFixed(2)} kN/m`]);
+  pasos.push(['Peso propio con esta geometría', `24 × [loseta ${hf} mm + nervio ${hw} mm × ${bwP.toFixed(0)}/${s.toFixed(0)}] ${n0(o.wAl) ? `+ aligeramiento ${n0(o.wAl).toFixed(2)}` : ''} = ${wGeo.toFixed(2)} kN/m²`]);
+  // momentos C.8.3.3 (sirven para vigas y nervios)
+  let Mp, Mi, Me, V, hminK, nCont;
+  if(tr === 'simple'){ Mp = l2 / 8; Mi = 0; Me = 0; V = w * ln / 2; hminK = 16; nCont = 'simplemente apoyado (wl²/8)'; }
+  else if(tr === 'voladizo'){ Mp = 0; Mi = l2 / 2; Me = 0; V = w * ln; hminK = 8; nCont = 'voladizo (wl²/2)'; }
+  else if(tr === 'extremo'){ Mp = l2 / (ext === 'libre' ? 11 : 14); Mi = l2 / (mas3 ? 10 : 9); Me = ext === 'libre' ? 0 : l2 / (ext === 'viga' ? 24 : 16); V = 1.15 * w * ln / 2; hminK = 18.5;
+    nCont = `vano extremo, ${mas3 ? 'más de dos' : 'dos'} vanos: M+ wl²/${ext === 'libre' ? 11 : 14}, M− interior wl²/${mas3 ? 10 : 9}${ext === 'libre' ? '' : ', M− exterior wl²/' + (ext === 'viga' ? 24 : 16)}, V = 1.15wl/2`; }
+  else { Mp = l2 / 16; Mi = l2 / 11; Me = 0; V = w * ln / 2; hminK = 21; nCont = 'vano interior: M+ wl²/16, M− wl²/11'; }
+  pasos.push(['Momentos por nervio (C.8.3.3)', `${nCont} · ln = ${ln.toFixed(2)} m`]);
+  const b1 = fc <= 28 ? 0.85 : Math.max(0.65, 0.85 - 0.05 * (fc - 28) / 7);
+  const phiDe = et => et >= 0.005 ? 0.9 : et <= 0.002 ? 0.65 : 0.65 + (et - 0.002) * 250 / 3;
+  const beff = Math.min(s, ln * 1000 / 4, bwS + 16 * hf);
+  // φMn con una barra: positivo = sección T (ala = loseta), negativo = rectángulo del ancho de abajo
+  const momT = (As, d) => { let a = As * fy / (0.85 * fc * beff), Mn, c;
+    if(a <= hf){ Mn = As * fy * (d - a / 2); c = a / b1; }
+    else { const Cf = 0.85 * fc * (beff - bwS) * hf; a = (As * fy - Cf) / (0.85 * fc * bwS); Mn = Cf * (d - hf / 2) + (As * fy - Cf) * (d - a / 2); c = a / b1; }
+    const et = 0.003 * (d - c) / c; return { Mn:Mn / 1e6, phi:phiDe(et), et, a, T:a > hf }; };
+  const momR = (As, d, b) => { const a = As * fy / (0.85 * fc * b), c = a / b1, et = 0.003 * (d - c) / c; return { Mn:As * fy * (d - a / 2) / 1e6, phi:phiDe(et), et, a }; };
+  // As mín. (C.10.5.1), sin pasar de 4/3 del requerido (C.10.5.3); As req. ≈ As de la barra × Mu/φMn
+  const Asmin = (d, b, As, Mu, cap) => Math.min(Math.max(0.25 * Math.sqrt(fc) / fy, 1.4 / fy) * b * d, 4 / 3 * As * Mu / Math.max(cap, 1e-9));
+  const dI = h - rec - dS - dbI / 2, dSup = h - rec - dS - dbS / 2;   // la loseta lleva la malla: el bastón va debajo en el nervio (se toma el mismo recubrimiento)
+  const ponP = () => { const r = momT(AsI, dI), cap = r.phi * r.Mn;
+    pos.push({ nom:'Abajo, centro de la luz (M+)', Mu:Mp, d:dI, bar:bI, As:AsI, cap, phi:r.phi, et:r.et, sec:`T: ala ${beff.toFixed(0)} × ${hf} mm${r.T ? ' (el bloque baja al nervio)' : ''}` });
+    add('flex', `Abajo (M+): 1 barra ${bI} por nervio`, Mp, cap, 'kN·m', 'C.10.2 · sección T (C.8.12)');
+    add('flex', 'Abajo (M+): acero mínimo', Asmin(dI, bwP, AsI, Mp, cap), AsI, 'mm²', 'C.10.5.1 y C.10.5.3', { fmt:0 });
+    if(r.et < 0.004) add('flex', 'Abajo (M+): εt ≥ 0.004', 0.004, r.et, '', 'C.10.3.5', { fmt:4 });
+    return { As:AsI, d:dI }; };
+  const ponN = (nom, Mu) => { const r = momR(AsS, dSup, bwI), cap = r.phi * r.Mn;
+    pos.push({ nom, Mu, d:dSup, bar:bS, As:AsS, cap, phi:r.phi, et:r.et, sec:`rectángulo ${bwI} mm (abajo, en compresión)` });
+    add('flex', `${nom}: 1 barra ${bS} por nervio`, Mu, cap, 'kN·m', 'C.10.2');
+    add('flex', `${nom}: acero mínimo`, Asmin(dSup, tr === 'voladizo' ? Math.min(2 * bwP, beff) : bwP, AsS, Mu, cap), AsS, 'mm²', tr === 'voladizo' ? 'C.10.5.2 (voladizo, ala a tensión: mín(2bw, bf)) y C.10.5.3' : 'C.10.5.1 y C.10.5.3', { fmt:0 });
+    if(r.et < 0.004) add('flex', `${nom}: εt ≥ 0.004`, 0.004, r.et, '', 'C.10.3.5', { fmt:4 });
+    return { As:AsS, d:dSup }; };
+  const sP = Mp > 0 ? ponP() : null;
+  const sI = Mi > 0 ? ponN(tr === 'voladizo' ? 'Arriba en el apoyo' : 'Arriba, apoyo interior (M−)', Mi) : null;
+  const sE = Me > 0 ? ponN('Arriba, apoyo exterior (M−)', Me) : null;
+  if(!sP && tr !== 'voladizo') av.push('Sin momento positivo.');
+  if(tr !== 'voladizo') pos.push({ nom:'Abajo, corrida en todo el nervio', Mu:0, d:dI, bar:bI, As:AsI, cap:null, sec:'la misma barra del centro, de apoyo a apoyo', info:true });
+  // cortante: solo el concreto (1.1·Vc, C.8.13.8), con el ancho promedio del nervio; los flejes en S no se cuentan
+  const dV = Math.min(dI, dSup), Vud = Math.max(0, V - w * dV / 1000), phiVc = 0.75 * 1.1 * 0.17 * Math.sqrt(fc) * bwP * dV / 1000;
+  add('cor', 'Cortante a d de la cara del apoyo (1.1·φVc, sin estribos)', Vud, phiVc, 'kN', 'C.8.13.8 · C.11.2.1');
+  const xMac = Vud > phiVc ? (V - phiVc) / w : 0;
+  pasos.push(['Cortante', `V = ${V.toFixed(2)} kN en la cara · Vu a d (${dV.toFixed(0)} mm) = ${Vud.toFixed(2)} kN · φVc = 0.75 × 1.1 × 0.17√f'c × bw ${bwP.toFixed(0)} × d = ${phiVc.toFixed(2)} kN · los flejes en S sostienen las barras; no se cuentan como refuerzo a cortante`]);
+  // loseta: losa continua entre nervios con la malla en el centro del espesor
+  const DL = D - (o.Dlosa != null && o.Dlosa !== '' ? n0(o.Dlosa) : wGeo) + 24 * hf / 1000, lL = (s - bwS) / 1000, wuL = Math.max(1.2 * DL + 1.6 * L, 1.4 * DL);
+  const ML = wuL * lL * lL / 12, mal = MALLA_L[o.barL] ? o.barL : 'Ø5', [dm, Am] = MALLA_L[mal];
+  const AsT = 0.0018 * 1000 * hf, sm = Math.floor(Math.min(5 * hf, 450, Am * 1000 / AsT) / 25) * 25, AsTp = Am * 1000 / Math.max(sm, 1);
+  const rL = momR(AsTp, hf / 2, 1000), capL = rL.phi * rL.Mn;
+  pos.push({ nom:'Loseta: malla de temperatura (en las dos direcciones)', Mu:ML, d:hf / 2, bar:`${mal} c/ ${sm} mm`, As:AsTp, cap:capL, sec:`0.0018·b·hf = ${AsT.toFixed(0)} mm²/m; separación ≤ 5hf y 450`, malla:true });
+  add('los', `Loseta entre nervios: wu·l²/12 (l = ${(lL).toFixed(2)} m) con la malla ${mal} c/ ${sm}`, ML, capL, 'kN·m/m', 'C.8.13 · C.7.12');
+  pasos.push(['Loseta', `luz libre entre nervios ${lL.toFixed(2)} m · wu = ${wuL.toFixed(2)} kN/m² (carga sobre la loseta, sin el nervio) · Mu = ${ML.toFixed(3)} kN·m/m · malla en el centro (d = ${(hf / 2).toFixed(0)} mm)`]);
+  // requisitos geométricos C.8.13 (por confirmar con el texto)
+  add('geo', 'Ancho del nervio arriba ≥ 100 mm', 100, bwS, 'mm', 'C.8.13.2', { fmt:0, inv:true });
+  add('geo', 'Ancho promedio del nervio ≥ 80 mm', 80, bwP, 'mm', 'C.8.13.2', { fmt:0, inv:true });
+  add('geo', 'Altura libre del nervio ≤ 5 × ancho promedio', hw, 5 * bwP, 'mm', 'C.8.13.2', { fmt:0 });
+  add('geo', 'Separación entre ejes ≤ 2.5h y ≤ 1.20 m', s, Math.min(2.5 * h, 1200), 'mm', 'C.8.13.3', { fmt:0 });
+  add('geo', 'Loseta ≥ 45 mm y ≥ 1/20 de la distancia libre entre nervios', Math.max(45, (s - bwS) / 20), hf, 'mm', 'C.8.13.5', { fmt:0, inv:true });
+  const sRio = Math.min(10 * h / 1000, 4.0), nRio = Math.max(0, Math.ceil(ln / sRio) - 1);
+  av.push(nRio ? `Riostras (nervios transversales): ${nRio} en esta luz, a no más de ${sRio.toFixed(2)} m libres (10h ≤ 4.0 m, C.8.13). Llevan la misma barra arriba y abajo.` : `No necesita riostras: la luz libre (${ln.toFixed(2)} m) no pasa de 10h ≤ 4.0 m (${sRio.toFixed(2)} m).`);
+  const hmin = ln * 1000 / hminK * (0.4 + fy / 700);
+  add('esp', 'Altura mínima sin calcular deflexiones (las deflexiones se calculan igual)', hmin, h, 'mm', `Tabla C.9.5(a) · losas nervadas en una dirección l/${hminK}`, { fmt:0, inv:true, aviso:true, avTxt:'Ver deflexiones' });
+  // ── deflexiones: sección T bruta y fisurada (Branson), promedio en luces continuas, diferida con ρ' = 0
+  const Ec = 4700 * Math.sqrt(fc), fr = 0.62 * Math.sqrt(fc), nE = 200000 / Ec;
+  const Af = beff * hf, Aw = bwP * hw, yb = (Af * (h - hf / 2) + Aw * hw / 2) / (Af + Aw);
+  const Ig = beff * hf ** 3 / 12 + Af * (h - hf / 2 - yb) ** 2 + bwP * hw ** 3 / 12 + Aw * (hw / 2 - yb) ** 2;
+  const McrP = fr * Ig / yb / 1e6, McrN = fr * Ig / (h - yb) / 1e6;
+  const IcrT = (As, d) => { const nA = nE * As; let kd = (-nA + Math.sqrt(nA * nA + 2 * beff * nA * d)) / beff;
+    if(kd <= hf) return beff * kd ** 3 / 3 + nA * (d - kd) ** 2;
+    const A = bwS / 2, B = (beff - bwS) * hf + nA, C = -((beff - bwS) * hf * hf / 2 + nA * d); kd = (-B + Math.sqrt(B * B - 4 * A * C)) / (2 * A);
+    return (beff - bwS) * hf ** 3 / 12 + (beff - bwS) * hf * (kd - hf / 2) ** 2 + bwS * kd ** 3 / 3 + nA * (d - kd) ** 2; };
+  const IcrR = (As, d) => { const nA = nE * As, kd = (-nA + Math.sqrt(nA * nA + 2 * bwI * nA * d)) / bwI; return bwI * kd ** 3 / 3 + nA * (d - kd) ** 2; };
+  const Ie = (Ma, Mcr, Icr) => !(Ma > Mcr) ? Ig : Math.min(Ig, (Mcr / Ma) ** 3 * Ig + (1 - (Mcr / Ma) ** 3) * Icr);
+  const xi = n0(o.xi) || 2.0, sust = (o.sust === '' || o.sust == null ? 25 : n0(o.sust)) / 100, noEst = o.noEst || 'dano';
+  const k = x => x / l2, cant = tr === 'voladizo';
+  const mom = (wd, wl) => { const ws = (wd + wl) * sM * ln * ln; return cant ? { Mm:k(Mi) * ws } : { Mm:k(Mp) * ws, M1:k(Mi) * ws, M2:k(Me) * ws }; };
+  const t = mom(D, L);
+  const Iem = cant ? Ie(t.Mm, McrN, IcrR(AsS, dSup)) : Ie(t.Mm, McrP, IcrT(AsI, dI));
+  const Ie1 = !cant && t.M1 ? Ie(t.M1, McrN, IcrR(AsS, dSup)) : null, Ie2 = !cant && t.M2 ? Ie(t.M2, McrN, IcrR(AsS, dSup)) : null;
+  const IeU = cant ? Iem : Ie1 && Ie2 ? 0.70 * Iem + 0.15 * (Ie1 + Ie2) : Ie1 || Ie2 ? 0.85 * Iem + 0.15 * (Ie1 || Ie2) : Iem;
+  const dl = (wd, wl) => { const q = mom(wd, wl), L2 = (ln * 1000) ** 2; return cant ? q.Mm * 1e6 * L2 / (4 * Ec * IeU) : 5 * L2 / (48 * Ec * IeU) * (q.Mm - 0.1 * ((q.M1 || 0) + (q.M2 || 0))) * 1e6; };
+  const dT = dl(D, L), dD = dl(D, 0), dL = dT - dD, dSu = dl(D, sust * L), lam = xi, dAfter = lam * dSu + dL, lmm = (cant ? 2 : 1) * ln * 1000;
+  add('def', 'Deflexión inmediata por la viva', dL, lmm / 360, 'mm', `Tabla C.9.5(b) · ℓ/360${cant ? ' (ℓ = 2 × voladizo)' : ''}`, { inv:true, fmt:1 });
+  if(noEst !== 'no') add('def', 'Deflexión después de colocar los elementos no estructurales (λ·Δ sostenida + Δ viva)', dAfter, lmm / (noEst === 'dano' ? 480 : 240), 'mm', `Tabla C.9.5(b) · ℓ/${noEst === 'dano' ? 480 : 240}`, { inv:true, fmt:1 });
+  pasos.push(['Deflexiones (un nervio)', `Sección T: ala ${beff.toFixed(0)} mm, yb = ${yb.toFixed(0)} mm, Ig = ${(Ig / 1e6).toFixed(1)}×10⁶ mm⁴ · Mcr+ = ${McrP.toFixed(2)}, Mcr− = ${McrN.toFixed(2)} kN·m · Ma (D + L) = ${Math.abs(t.Mm).toFixed(2)} kN·m · Ie = ${(IeU / 1e6).toFixed(1)}×10⁶ mm⁴${Ie1 || Ie2 ? ' (promedio C.9.5.2.4)' : ''} · Δ D + L = ${dT.toFixed(1)} mm, Δ L = ${dL.toFixed(1)} · diferida λ = ξ/(1 + 50ρ') = ${lam.toFixed(2)} sobre D + ${(sust * 100).toFixed(0)} % de L = ${dSu.toFixed(1)} mm`]);
+  const ratio = Math.max(...chk.filter(c => !c.aviso).map(c => c.ratio));
+  return { ok:true, h, hf, bwS, bwI, bwP, s, beff, dI, dSup, w, wu, wGeo, V, Vud, phiVc, xMac, nRio, sRio, pos, chk, pasos, av, ratio, cumple:ratio <= 1 + 1e-9,
+    def:{ Ie:IeU, dT, dD, dL, dS:dSu, lam, dAfter } };
+}
+
+const api = { PERF_C, ESP_C, espDe, maciza, coef139, TAB139, CASO139, BAR_L, BAR_N, MALLA_L, aligerada, cajon, vigueta, proponerVig, perfC };
 if(typeof module !== 'undefined') module.exports = api; else root.EntrepisosC = api;
 })(typeof window !== 'undefined' ? window : globalThis);
