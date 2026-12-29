@@ -937,3 +937,17 @@ th.n{text-align:right}
 .pan-cm{width:76px;text-align:right;padding:4px 6px}.pan-cm.man{border-color:#7c3aed;color:#7c3aed;font-weight:600;background:#f5f3ff}
 .t td .pan-cm{width:80px;max-width:80px}
 .pan-tot td{background:#f3f4f6;font-weight:600}.pan-aiu{max-width:560px}
+
+/* Pórtico de concreto: avalúo por nivel (29-dic) */
+.ca-pl{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.ca-wrap{overflow-x:auto}
+.ca-z,.ca-o{table-layout:fixed;min-width:720px;width:100%}
+.ca-z col.w1{width:14%}.ca-z col.w2{width:23%}.ca-z col.w3{width:8%}.ca-z col.w4{width:8%}.ca-z col.w5{width:5%}.ca-z col.w6{width:12%}.ca-z col.w7{width:7%}.ca-z col.w8{width:7%}.ca-z col.w9{width:8%}.ca-z col.wx{width:5%}
+.ca-o col.o1{width:26%}.ca-o col.o2{width:18%}.ca-o col.o3{width:30%}.ca-o col.o4{width:9%}.ca-o col.o5{width:11%}.ca-o col.wx{width:6%}
+.ca-z td,.ca-o td{padding:3px 3px;vertical-align:middle}
+.ca-z input:not([type=checkbox]),.ca-z select,.ca-o input:not([type=checkbox]),.ca-o select,.ca-mu input,.ca-mu select{width:100%;min-width:0;height:30px;font-size:12px;padding:2px 6px}
+.ca-l{color:#1e40af;font-weight:600}
+.ca-med{display:flex;gap:3px;align-items:center}
+.ca-mb{white-space:nowrap;width:100%;padding:4px 6px}
+.ca-mrow td{background:#f8fafc}
+.ca-mu{padding:6px 4px}.ca-mu table{margin:6px 0}
