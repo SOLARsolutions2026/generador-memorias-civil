@@ -979,3 +979,15 @@ th.n{text-align:right}
 @media (max-width:900px){.fhe-g{grid-template-columns:1fr}}
 details.ca-det{margin:8px 0}details.ca-det summary{cursor:pointer;font-size:12.5px;color:#334155;font-weight:600}
 .ax .fhe-svg{max-width:4.4in;margin:0 auto;background:none;border:0}
+/* Vigas de concreto (Anexo D, 29-dic) */
+.vc-hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.vc-svg{width:100%;height:auto;margin:8px 0 4px}
+.vc-vb{fill:#eef2f7;stroke:#7a8699;stroke-width:1;cursor:pointer}.vc-vb.on{fill:#dfe9f7;stroke:var(--navy,#1f3a5f);stroke-width:1.6}
+.vc-ap{fill:#c7ccd4}.vc-mn{fill:none;stroke:#d85a30;stroke-width:1.4}.vc-mp{fill:none;stroke:#378add;stroke-width:1.4}
+.vc-es{stroke:#1d9e75;stroke-width:.8;opacity:.55}.vc-es.c{opacity:1}
+.vc-tx{font-size:10px;fill:#5b6575}
+.vc-niv{font-size:11px;color:var(--muted);margin:10px 2px 4px;font-weight:600}.vc-niv:first-child{margin-top:0}
+.vc-req{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 14px}
+.vc-req>div{display:flex;gap:6px;font-size:12.5px}.vc-req small{display:block;color:var(--muted);font-size:11px}
+.vc-req .ok>span{color:#2e7d32}.vc-req .no>span{color:#c62828}.vc-req .av>span{color:#b26a00}
+.no-t{color:#c62828}.amber-t{color:#b26a00}

@@ -597,6 +597,7 @@ function estadoPaso(s){
     return R.correas.every(c => c.res && (typeof huellaCor !== 'function' || c.huella === huellaCor(R, c))) ? 'ok' : 'wip'; }
   if(s.id === 'P') return estadoPanelesP();
   if(s.id === 'CA') return estadoConcretoCA();
+  if(s.id === 'DV') return estadoVigasC();
   if(s.id === 'portada' && ['revision','verificacion','paneles'].includes(S.m.tipo)) return S.m.estado === 'wip' ? 'wip' : 'ok';
   if(s.id === 'revisiones') return S.revs.length ? 'ok' : 'wip';
   if(s.id === 'MG') return S.m.anexos?.M ? 'wip' : '';
@@ -688,6 +689,7 @@ const PANES = {
 R(){ renderRevision(); },
 P(){ panePaneles(); },
 CA(){ paneConcretoCA(); },
+DV(){ paneVigasC(); },
 A(){ paneAnexoA(); },
 B(){ paneAnexoB(); },
 K(){ paneCombos(); },
