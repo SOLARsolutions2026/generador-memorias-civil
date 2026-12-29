@@ -1000,3 +1000,11 @@ details.ca-det{margin:8px 0}details.ca-det summary{cursor:pointer;font-size:12.5
 tr.cl-gob td{background:#fff8ec}
 /* Vigas de amarre (29-dic) */
 .va-z{fill:#eef2f7;stroke:#7a8699}.va-c{fill:#b4b2a9}.va-v{fill:#e6f1fb;stroke:#378add}
+/* Entrepisos (29-dic) */
+.in-ro{border:1px solid var(--line,#d6dde8);background:#f1f5f9;color:#334155;border-radius:8px;padding:6px 9px;font-size:12px;min-height:18px}
+.ep-two{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+@media (max-width:900px){.ep-two{grid-template-columns:1fr}}
+.ep-n{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#0f2a5c;color:#fff;font-size:11px;margin-right:7px}
+.seg-ep{display:inline-flex;flex-wrap:wrap;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden}
+.seg-ep button{border:0;background:#fff;padding:7px 12px;font:inherit;font-size:12px;cursor:pointer;color:#0f2a5c}
+.seg-ep button.on{background:#0f2a5c;color:#fff}.seg-ep button+button{border-left:1px solid #cbd5e1}

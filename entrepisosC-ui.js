@@ -1,0 +1,176 @@
+/* ═══ Anexo D (concreto) — pestaña Entrepisos (29-dic; maqueta aprobada por Amo) ═══
+   Un entrepiso por zona del avalúo (Anexo A): las cargas D y L y el tipo de losa salen de ahí («lo común del piso»).
+   Placa fácil (Colmena / Santafé): se compara con la tabla del fabricante (losaChkCA).
+   Metaldeck: ① lámina con la tabla del fabricante (luz = separación de viguetas), ② viguetas de cajón de dos C (EntrepisosC.vigueta),
+   sin conectores (tornillos autoperforantes: fijan la lámina y arriostran el ala) o con pernos soldados (sección compuesta), ③ deflexiones.
+   Maciza (1 o 2 direcciones, Tablas C.13.9 de la hoja de Amo) y aligerada: siguiente etapa.
+   anexos.DC.ent = [{ id, nom EP-n, niv, zona, luz, perf, t, Fy, Lv, con 'no'|'pernos', dP, porValle, sepV, apunt, N, noEst, sust, res }] */
+'use strict';
+let selEP = null;
+const TIPO_EP = { colmena:'Placa fácil Colmena', placa:'Placa fácil Santafé', deck:'Metaldeck', maciza:'Losa maciza', aligerada:'Losa aligerada', cubierta:'Cubierta liviana', otra:'Otra losa' };
+
+function zonaDeEP(e){ const X = datosCA(), v = X.niv.find(n => n.id === e.niv), z = v?.zonas.find(q => q.id === e.zona); return { X, v, z }; }
+function calcEP(e){
+  const { X, v, z } = zonaDeEP(e);
+  if(!v || !z) return { ok:false, err:'El nivel o la zona ya no existen en el Anexo A.' };
+  const c = v.com, tipo = c.losa, Z = zonaCA(X, c, z), C = comunCA(X, c);
+  const out = { ok:true, tipo, v, z, c, Z, C, chk:[], av:[], vig:null };
+  if(z.dl !== '' && z.dl != null) out.av.push('Esta zona tiene su propio piso en el Anexo A («muerta propia»): la losa se revisa con lo común del nivel.');
+  const luz = nCA(e.luz) || nCA(c.luz);
+  if(['colmena', 'placa', 'deck'].includes(tipo)){
+    const lc = losaChkCA(X, { ...c, luz }, { ...z, dl:'' });
+    if(lc?.na){ out.chk.push({ g:'losa', t:lc.na, falta:true }); }
+    else if(lc){
+      const u = 'kgf/m²', ref = tipo === 'deck' ? 'Apéndice 3 Metalco' : tipo === 'colmena' ? 'Ficha técnica Colmena' : 'Manual Santafé';
+      out.chk.push({ g:'losa', t:tipo === 'deck' ? `Lámina: carga sobreimpuesta (luz ${fx(luz, 2)} m)` : tipo === 'colmena' ? `Placa: Wu admisible (luz ${fx(luz, 2)} m)` : `Placa: carga viva máxima (luz ${fx(luz, 2)} m)`,
+        dem:lc.dem, cap:lc.cap, u, ref, ratio:lc.cap ? lc.dem / lc.cap : 99, nota:lc.txt, inv:true });
+      if(tipo === 'deck'){ const M = MD[c.hd || 100];
+        out.chk.push({ g:'losa', t:'Lámina: luz sin apuntalar', dem:luz, cap:M.sa, u:'m', ref:'Metalco', ratio:luz / M.sa, aviso:true, avTxt:'Apuntalar', inv:true });
+        out.chk.push({ g:'losa', t:'Lámina: luz por vibraciones', dem:luz, cap:M.vib, u:'m', ref:'Metalco', ratio:luz / M.vib, aviso:true, avTxt:'Revisar', inv:true }); }
+      out.av.push(...(lc.av || []).filter(a => !/Apuntalar|vibraciones/.test(a) || tipo !== 'deck'));
+    }
+    out.luz = luz;
+  } else out.pend = true;
+  if(tipo === 'deck'){
+    const o = { perf:e.perf, t:e.t, Fy:e.Fy, L:e.Lv, s:luz, D:Z.D, Dlosa:C.losa, L_:Z.L, h:c.hd || 100, hr:51, fc:S.m.anexos?.DC?.fc || 21,
+      con:e.con, dP:e.dP, porValle:e.porValle, sepV:e.sepV, apunt:e.apunt === 'si', N:e.N, noEst:e.noEst, sust:e.sust };
+    out.o = o; out.vig = EntrepisosC.vigueta(o);
+    if(out.vig.ok){ out.chk.push(...out.vig.chk.map(x => ({ ...x, fmt:x.fmt }))); out.av.push(...out.vig.av); }
+    else out.chk.push({ g:'vig', t:out.vig.err, falta:true });
+  }
+  const cu = out.chk.filter(x => !x.aviso && !x.falta);
+  out.ratio = cu.length ? Math.max(...cu.map(x => x.ratio)) : null;
+  out.cumple = !out.pend && cu.length > 0 && !out.chk.some(x => x.falta) && out.ratio <= 1 + 1e-9;
+  return out;
+}
+const resEP = r => !r.ok ? { ok:false, error:r.err } : r.pend ? { ok:false, error:'en construcción' } : r.chk.some(x => x.falta) ? { ok:false, error:'faltan datos' } : { ok:true, ratio:+(r.ratio ?? 0).toFixed(3), cumple:r.cumple };
+function estadoEntrepisos(){ const L = S.m.anexos?.DC?.ent || []; if(!L.length) return null; return L.every(e => e.res?.ok && e.res.cumple); }
+
+function crearEPs(X){
+  const CA = datosCA(); let k = X.ent.reduce((m, e) => Math.max(m, +(String(e.nom).match(/\d+$/)?.[0] || 0)), 0), n = 0;
+  for(const v of CA.niv) if(nCA(v.z) > 0) for(const z of v.zonas){
+    if(X.ent.some(e => e.niv === v.id && e.zona === z.id)) continue;
+    X.ent.push(nuevoEP(v, z, ++k)); n++; }
+  return n;
+}
+const nuevoEP = (v, z, k) => ({ id:'e' + Date.now().toString(36) + k, nom:`EP-${k}`, niv:v.id, zona:z.id, luz:'', perf:'C 220×80', t:2, Fy:340, Lv:'', con:'no', dP:'12.7', porValle:1, sepV:305, apunt:'no', N:100, noEst:'dano', sust:25 });
+
+function paneEntrepisosC(pre = ''){
+  const X = datosDC(), CA = datosCA(); X.ent = X.ent || [];
+  for(const e of X.ent){ try{ e.res = resEP(calcEP(e)); }catch(err){ console.warn(err); } }
+  const gen = `<div class="card"><div class="ct">Entrepisos</div>
+    <p class="hint">Uno por zona del avalúo (Anexo A): de ahí salen la carga muerta, la viva y el tipo de losa («lo común del piso»). Placa fácil y metaldeck se comparan con la tabla del fabricante; en el metaldeck se diseñan además las viguetas metálicas (cajón de dos C).</p>
+    ${esIng() ? `<div class="nav-btns" style="margin-top:6px"><button type="button" class="btn sm pri" id="epCrear">⚡ Crear uno por zona del Anexo A</button></div>` : ''}</div>`;
+  if(!X.ent.length){ pane(pre + gen + '<p class="hint">Aún no hay entrepisos.</p>'); activarTabsD(); activarEP(X); return; }
+  if(!selEP || !X.ent.some(e => e.id === selEP)) selEP = X.ent[0].id;
+  pane(pre + gen + `<div class="d-grid"><div class="d-lista" id="epLista">${listaEP(X, CA)}</div><div id="epEd"></div></div>`);
+  activarTabsD(); activarEP(X); pintarEdEP(X);
+}
+function listaEP(X, CA){
+  let h = '', nivAnt = null;
+  const orden = [...X.ent].sort((a, b) => CA.niv.findIndex(v => v.id === a.niv) - CA.niv.findIndex(v => v.id === b.niv));
+  for(const e of orden){ const { v, z } = zonaDeEP(e);
+    if(e.niv !== nivAnt){ h += `<div class="hint" style="margin:8px 0 4px;text-transform:uppercase;font-size:11px">${esc(v?.n || 'Sin nivel')}</div>`; nivAnt = e.niv; }
+    h += `<button type="button" class="d-el ${e.id === selEP ? 'on' : ''}" data-selep="${e.id}"><span><b>${esc(e.nom)}</b> ${esc(TIPO_EP[v?.com?.losa] || '—')}<small>${esc(z?.n || 'zona borrada')}${v?.com?.losa === 'deck' && nCA(e.Lv) ? ` · viguetas ${fx(nCA(e.Lv), 2)} m` : ''}</small></span>${pillRes(e.res)}</button>`; }
+  return h;
+}
+function svgDeckEP(e, r){
+  const c = r.c, h = c.hd || 100, vg = r.vig?.ok ? r.vig : null, nom = vg ? `${vg.nom}×${vg.t}` : esc(e.perf);
+  let g = `<text x="12" y="18" class="vc-tx" font-weight="600">Corte típico</text>
+    <rect x="20" y="40" width="290" height="22" fill="#e5e7eb" stroke="#64748b"/>
+    <path d="M20 62 L45 62 L55 84 L85 84 L95 62 L125 62 L135 84 L165 84 L175 62 L205 62 L215 84 L245 84 L255 62 L285 62 L295 84 L310 84" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+    <rect x="146" y="84" width="14" height="58" fill="none" stroke="#0f2a5c" stroke-width="2"/><rect x="160" y="84" width="14" height="58" fill="none" stroke="#0f2a5c" stroke-width="2"/>
+    <text x="182" y="112" class="vc-tx">2 C en cajón</text><text x="182" y="125" class="vc-tx">${nom}</text>
+    <text x="200" y="34" class="vc-tx">h = ${h} mm (nervio 51)</text>`;
+  if(e.con === 'pernos') g += `<line x1="160" y1="64" x2="160" y2="84" stroke="#c026d3" stroke-width="3"/><line x1="158" y1="72" x2="120" y2="104" stroke="#e879f9"/><text x="20" y="108" class="vc-tx" fill="#c026d3">perno Ø ${fx(nCA(e.dP), 1)} mm</text>`;
+  else g += `<line x1="160" y1="78" x2="160" y2="92" stroke="#475569" stroke-width="2"/><line x1="160" y1="96" x2="118" y2="104" stroke="#94a3b8"/><text x="20" y="108" class="vc-tx">tornillo autoperforante</text>`;
+  g += `<line x1="20" y1="160" x2="310" y2="160" stroke="#cbd5e1"/><text x="12" y="178" class="vc-tx" font-weight="600">Planta</text>
+    <rect x="30" y="180" width="270" height="52" fill="none" stroke="#94a3b8" stroke-dasharray="4 3"/>
+    <line x1="30" y1="186" x2="30" y2="232" stroke="#0f2a5c" stroke-width="4"/><line x1="300" y1="186" x2="300" y2="232" stroke="#0f2a5c" stroke-width="4"/>
+    <line x1="30" y1="194" x2="300" y2="194" stroke="#2563eb" stroke-width="2"/><line x1="30" y1="224" x2="300" y2="224" stroke="#2563eb" stroke-width="2"/>
+    <text x="165" y="190" text-anchor="middle" class="vc-tx" fill="#2563eb">viguetas · luz ${fx(nCA(e.Lv), 2)} m</text>
+    <text x="165" y="214" text-anchor="middle" class="vc-tx">separación s = ${fx(r.luz, 2)} m</text><text x="40" y="246" class="vc-tx">viga de concreto</text><text x="220" y="246" class="vc-tx">viga de concreto</text>`;
+  return `<svg viewBox="0 0 340 255" class="vc-svg" style="max-width:340px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px" role="img" aria-label="Corte y planta del metaldeck con sus viguetas">${g}</svg>`;
+}
+function chkTablaEP(r){
+  const G = { losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
+  const f = (x, v) => x.u === 'm' ? fx(v, 2) : x.u === 'kgf/m²' ? fx(v, 0) : fx(v, x.fmt ?? 2);
+  let h = '', gAnt = null;
+  const ord = { losa:0, vig:1, con:2, def:3 };
+  for(const x of [...r.chk].sort((a, b) => (ord[a.g] ?? 9) - (ord[b.g] ?? 9))){
+    if(x.g !== gAnt){ h += `<tr><td colspan="5" style="font-weight:600;color:#475569;background:#f8fafc">${G[x.g] || ''}</td></tr>`; gAnt = x.g; }
+    if(x.falta){ h += `<tr><td colspan="5"><span class="pill pend">!</span> ${esc(x.t)}</td></tr>`; continue; }
+    const est = x.aviso ? (x.ratio > 1 ? `<span class="pill pend">${x.avTxt}</span>` : okP(0)) : okP(x.ratio);
+    h += `<tr><td>${esc(x.t)}${x.nota ? `<small class="hint" style="display:block">${esc(x.nota)}</small>` : ''}<small class="hint" style="display:block">${esc(x.ref)}</small></td><td class="n">${f(x, x.dem)} ${esc(x.u)}</td><td class="n">${f(x, x.cap)} ${esc(x.u)}</td><td>${barra3(x.ratio)}</td><td>${est}</td></tr>`;
+  }
+  return `<div class="tw"><table class="t"><thead><tr><th>Chequeo</th><th class="n">Demanda</th><th class="n">Capacidad</th><th>Relación</th><th></th></tr></thead><tbody>${h}</tbody></table></div>`;
+}
+function pintarEdEP(X){
+  const e = X.ent.find(q => q.id === selEP), box = $('#epEd'); if(!e || !box) return;
+  const ro = esIng() ? '' : 'disabled', r = calcEP(e); e.res = resEP(r);
+  if(!r.ok){ box.innerHTML = `<div class="card"><div class="ct">${esc(e.nom)}</div><div class="note amber">${esc(r.err)}</div>${esIng() ? '<button type="button" class="btn sm danger" id="epDel">Eliminar</button>' : ''}</div>`; activarEdEP(X, e); return; }
+  const { v, z, c, Z, C } = r, tipo = r.tipo, inp = (k, ph = '', w = '') => `<input data-epv="${k}" inputmode="decimal" value="${esc(e[k] ?? '')}" placeholder="${esc(ph)}" ${w ? `style="width:${w}"` : ''} ${ro}/>`;
+  const sel = (k, ops) => `<select data-epv="${k}" ${ro}>${ops.map(([a, b]) => `<option value="${a}" ${String(e[k]) === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+  let h = `<div class="card"><div class="vc-hd"><div class="ct" style="margin:0">${esc(e.nom)} · ${esc(v.n)} · ${esc(z.n)}</div>${esIng() ? '<button type="button" class="btn sm danger" id="epDel">Eliminar</button>' : ''}</div>
+    <div class="fg g4" style="margin-top:8px">
+      <div class="f"><label>Nombre</label><input data-epv="nom" value="${esc(e.nom)}" ${ro}/></div>
+      <div class="f"><label>Tipo de entrepiso (Anexo A)</label><div class="in-ro">${esc(TIPO_EP[tipo] || tipo)}${tipo === 'deck' ? ` h ${c.hd || 100}` : ''}</div><div class="hint">Se cambia en «lo común del piso» del Anexo A</div></div>
+      <div class="f"><label>D de la zona (con la losa)</label><div class="in-ro">${fx(Z.D, 2)} kN/m² (losa ${fx(C.losa, 2)})</div></div>
+      <div class="f"><label>L de la zona</label><div class="in-ro">${fx(Z.L, 2)} kN/m²</div></div>
+    </div>`;
+  if(r.pend){ h += `<div class="note" style="margin-top:10px">La revisión de la ${esc((TIPO_EP[tipo] || 'losa').toLowerCase())} (C.8.3.3 / Tablas C.13.9 / C.8.13) es la siguiente etapa de esta pestaña.</div></div>`; box.innerHTML = h; activarEdEP(X, e); return; }
+  h += `<div class="${tipo === 'deck' ? 'ep-two' : ''}"><div>
+    <h4 class="sub"><span class="ep-n">1</span>${tipo === 'deck' ? 'Lámina (tabla del fabricante)' : 'Placa (tabla del fabricante)'}</h4>
+    <div class="fg g4"><div class="f"><label>${tipo === 'deck' ? 'Luz de la lámina = separación de viguetas (m)' : 'Luz de la losa (m)'}</label>${inp('luz', nCA(c.luz) ? fx(nCA(c.luz), 2) : '')}<div class="hint">Vacío = la del Anexo A</div></div>
+    ${tipo === 'colmena' ? `<div class="f"><label>Perfil · apoyo · torta</label><div class="in-ro">${esc(c.pfT || '1.5')} mm · ${(c.pfAp || 's') === 'c' ? 'continuas' : 'simple'} · ${esc(c.tp || 4)} cm</div></div>` : ''}</div>`;
+  if(tipo === 'deck'){
+    const vg = r.vig;
+    h += `<h4 class="sub"><span class="ep-n">2</span>Viguetas metálicas (cajón de dos C formadas en frío, F.4)</h4>
+    <div class="fg g4"><div class="f"><label>Perfil C (por lado)</label>${sel('perf', EntrepisosC.PERF_C.map(p => [p[0], `${p[0]}×${p[3]}`]))}</div>
+      <div class="f"><label>Espesor t (mm)</label>${sel('t', EntrepisosC.ESP_C.map(t => [t, t.toFixed(1)]))}</div>
+      <div class="f"><label>Luz de la vigueta (m)</label>${inp('Lv')}</div>
+      <div class="f"><label>Fy (MPa)</label>${inp('Fy', '340')}</div>
+      <div class="f"><label>Apoyo N (mm)</label>${inp('N', '100')}</div>
+      <div class="f"><label>¿Se apuntala al fundir?</label>${sel('apunt', [['no', 'No'], ['si', 'Sí']])}</div></div>
+    <div class="f" style="margin-top:8px"><label>¿La vigueta trabaja con la losa?</label>
+      <div class="seg-ep">${[['no', 'Sin conectores — tornillos autoperforantes'], ['pernos', 'Con pernos soldados — sección compuesta']].map(([k, t]) => `<button type="button" data-epcon="${k}" class="${e.con === k ? 'on' : ''}" ${ro}>${t}</button>`).join('')}</div></div>
+    ${e.con === 'pernos' ? `<div class="fg g4" style="margin-top:8px"><div class="f"><label>Perno Ø (mm)</label>${sel('dP', [['12.7', '½" (12.7)'], ['15.9', '⅝" (15.9)'], ['19.1', '¾" (19.1)']])}</div>
+      <div class="f"><label>Pernos por valle</label>${inp('porValle', '1')}</div><div class="f"><label>Separación (mm)</label>${inp('sepV', '305')}<div class="hint">Un valle cada 305 mm en la lámina 2"</div></div></div>`
+      : '<p class="hint" style="margin-top:4px">Los tornillos fijan la lámina a la vigueta y arriostran el ala de arriba; no se cuenta acción compuesta.</p>'}
+    <h4 class="sub"><span class="ep-n">3</span>Deflexiones (C.9.5)</h4>
+    <div class="fg g4"><div class="f"><label>Elementos no estructurales</label>${sel('noEst', [['dano', 'muros que se dañan (ℓ/480)'], ['nodano', 'que no se dañan (ℓ/240)'], ['no', 'no soporta elementos']])}</div>
+      <div class="f"><label>Viva sostenida (% de L)</label>${inp('sust', '25')}</div></div>
+    ${vg?.ok ? `<div style="margin-top:8px">${esIng() ? '<button type="button" class="btn sm" id="epProp">Proponer vigueta más liviana</button>' : ''}</div>` : ''}`;
+  }
+  h += `</div>${tipo === 'deck' ? `<div>${svgDeckEP(e, r)}</div>` : `<div style="margin-top:10px;max-width:640px">${svgCapasCA(datosCA(), c)}</div>`}</div>`;
+  if(r.av.length) h += r.av.map(a => `<div class="note amber">${esc(a)}</div>`).join('');
+  const mal = r.chk.filter(x => !x.aviso && !x.falta && x.ratio > 1);
+  h += `<h4 class="sub" style="margin-top:14px">Chequeos ${r.ratio != null ? okPVC(r.cumple, r.ratio) : ''}${mal.length && esIng() ? bulbHTML(sugEP(e, r, mal)) : ''}</h4>${chkTablaEP(r)}`;
+  if(r.vig?.ok) h += `<details class="d-opc" style="margin-top:10px"><summary>Ver cálculo detallado</summary>${tabla(['', ''], r.vig.pasos)}</details>`;
+  h += '</div>';
+  box.innerHTML = h;
+  const l = document.querySelector(`[data-selep="${e.id}"] .pill`); if(l) l.outerHTML = pillRes(e.res);
+  activarEdEP(X, e);
+}
+function sugEP(e, r, malos){
+  const ops = [];
+  if(r.tipo === 'deck' && r.o){
+    const P = EntrepisosC.proponerVig(r.o); if(P) ops.push({ t:`Vigueta ${P.perf}×${P.t} (${fx(P.kg, 1)} kg/m)`, r:P.r, todo:true });
+    if(r.o.con !== 'pernos'){ const c2 = EntrepisosC.vigueta({ ...r.o, con:'pernos', dP:12.7, porValle:1, sepV:305 }); if(c2.ok) ops.push({ t:'Con pernos soldados ½" en cada valle (sección compuesta)', r:c2.ratio, todo:c2.cumple }); }
+    if(r.o.apunt !== true){ const c3 = EntrepisosC.vigueta({ ...r.o, apunt:true }); if(c3.ok && c3.ratio < r.ratio - 0.01) ops.push({ t:'Apuntalar las viguetas al fundir', r:c3.ratio, todo:c3.cumple }); }
+  }
+  if(malos.some(x => x.g === 'losa')) ops.push({ t:r.tipo === 'deck' ? 'Acercar las viguetas (menor luz de la lámina) o subir el espesor h en el Anexo A' : 'Reducir la luz de la losa con una viga intermedia, o cambiar el perfil o la torta en el Anexo A' });
+  const cum = ops.filter(o => o.todo); if(cum.length) cum[0].mejor = true;
+  return { tit:malos[0].t.toLowerCase(), por:malos.map(x => esc(x.t)).join('<br>'), ops };
+}
+function activarEP(X){
+  const c = $('#epCrear'); if(c) c.onclick = () => { const n = crearEPs(X); toast(n ? `Se crearon ${n} entrepisos.` : 'Todas las zonas ya tienen su entrepiso.'); guardarMemoria(); paneAnexoD(); };
+  $$('[data-selep]').forEach(b => b.onclick = () => { selEP = b.dataset.selep; $('#epLista').innerHTML = listaEP(X, datosCA()); activarEP(X); pintarEdEP(X); });
+}
+function activarEdEP(X, e){
+  const re = () => { guardarMemoria(); pintarEdEP(X); };
+  $$('[data-epv]').forEach(i => i.onchange = () => { const k = i.dataset.epv; e[k] = k === 'nom' ? i.value.trim() : i.value.trim().replace(',', '.'); re(); });
+  $$('[data-epcon]').forEach(b => b.onclick = () => { e.con = b.dataset.epcon; re(); });
+  const p = $('#epProp'); if(p) p.onclick = () => { const r = calcEP(e), P = r.o && EntrepisosC.proponerVig(r.o); if(!P) return toast('Ningún perfil del catálogo cumple con esta luz: pruebe con pernos o acercando las viguetas.', 6000); e.perf = P.perf; e.t = P.t; re(); };
+  const d = $('#epDel'); if(d) d.onclick = () => { if(!confirm(`¿Eliminar ${e.nom}?`)) return; X.ent = X.ent.filter(q => q !== e); selEP = X.ent[0]?.id; guardarMemoria(); paneAnexoD(); };
+}
