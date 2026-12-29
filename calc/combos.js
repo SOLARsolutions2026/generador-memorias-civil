@@ -31,26 +31,33 @@ const R0S = [ // Tabla A.3-3 — pórticos de acero resistentes a momento (Ω0 =
   { k:'c3b', g:'comb', c:'3.b Diagonales de acero DMI (pórticos sin momento)', n:'3.b Pórticos de acero con diagonales concéntricas DMI, pórticos no resistentes a momentos (sistema combinado)', R0:4.0, om:2.5, niv:'dmi', tab:'A.3-2', arr:true },
   { k:'c3c', g:'comb', c:'3.c Pórticos mixtos, diagonales DES', n:'3.c Pórticos mixtos con diagonales concéntricas DES (sistema combinado)', R0:5.0, om:2.0, niv:'des', tab:'A.3-2', arr:true },
   { k:'c3d', g:'comb', c:'3.d Pórticos mixtos, diagonales DMI', n:'3.d Pórticos mixtos con diagonales concéntricas DMI (sistema combinado)', R0:3.0, om:2.0, niv:'dmi', tab:'A.3-2', arr:true },
+  // Pórticos de concreto reforzado resistentes a momento, Tabla A.3-3 (29-dic, módulo de concreto)
+  { k:'cdes', g:'con', c:'DES — disipación especial', n:'Pórtico de concreto resistente a momento con disipación especial (DES)', R0:7.0, om:3.0, niv:'des', tab:'A.3-3', con:true },
+  { k:'cdmo', g:'con', c:'DMO — disipación moderada', n:'Pórtico de concreto resistente a momento con disipación moderada (DMO)', R0:5.0, om:3.0, niv:'dmo', tab:'A.3-3', con:true },
+  { k:'cdmi', g:'con', c:'DMI — disipación mínima', n:'Pórtico de concreto resistente a momento con disipación mínima (DMI)', R0:2.5, om:3.0, niv:'dmi', tab:'A.3-3', con:true },
   { k:'otro', g:'otro', c:'Escribir R0 y Ω0', n:'Otro sistema (escribir R0 y Ω0)', R0:null, om:null, niv:'', tab:'' },
 ];
 // Símbolos de carga y su nombre
-const SIMB = { D:'Muerta', Lr:'Viva de cubierta', W:'Viento', Ex:'Sismo X', Ey:'Sismo Y', Tx:'Torsión X', Ty:'Torsión Y', IMPx:'Impacto X', IMPy:'Impacto Y' };
+const SIMB = { D:'Muerta', L:'Viva de entrepiso', Lr:'Viva de cubierta', W:'Viento', Ex:'Sismo X', Ey:'Sismo Y', Tx:'Torsión X', Ty:'Torsión Y', IMPx:'Impacto X', IMPy:'Impacto Y' };
 
 function defaults(){
   return { irrP:{}, irrA:{}, notasIrr:{}, redundante:true, sisR:'dmo', R0:'', Om0:'', dosSis:false, sisY:'dmo', R0y:'', Om0y:'', ortoR:false,
-    pat:{ D:'DEAD, DEAD SI', Lr:'LIVE', W:'WIND', Ex:'Fx', Ey:'Fy', Tx:'Tx', Ty:'Ty', IMPx:'IMPx', IMPy:'IMPy' }, patAuto:true,
+    conL:false, fL:'1', conW:true,                              // conL: hay viva de entrepiso L (concreto); fL: factor de L en U3, U5 y U7; conW: lleva viento
+    pat:{ D:'DEAD, DEAD SI', L:'LIVE', Lr:'LIVE', W:'WIND', Ex:'Fx', Ey:'Fy', Tx:'Tx', Ty:'Ty', IMPx:'IMPx', IMPy:'IMPy' }, patAuto:true,
     tor:{ nudos:'', nudosY:'', casoX:'', casoY:'', res:null }, redCalc:'', redImg:'', redNota:'',
     metodoE:'env', nomEX:'100% X 30% Y', nomEY:'30% X 100% Y',
     orto:true, servicio:true, servicioSismo:false, derivas:true, impacto:true, off:[], otras:[] };
 }
 
 // Patrones de SAP para cada símbolo, propuestos desde el modelo del Anexo C (si existe)
-function patronesDeModelo(M, categoria){
+function patronesDeModelo(M, categoria, conL){
   if(!M?.patrones?.length) return null;
   const c = p => categoria(p.n, p.tipo), ps = M.patrones;
   const de = f => ps.filter(f).map(p => p.n).join(', ');
   const xy = (cat, re, eje) => ps.filter(p => c(p) === cat && re.test(p.n) && new RegExp(eje + '$', 'i').test(p.n)).map(p => p.n).join(', ');
-  return { D:de(p => c(p) === 'D'), Lr:de(p => c(p) === 'L'), W:de(p => c(p) === 'W'),
+  // Con viva de entrepiso (concreto): los patrones vivos con «R», «ROOF» o «CUB» al final o en el nombre son Lr, los demás L
+  const esLr = p => /(^LR$|ROOF|CUB|^L\s*R\b|LR$)/i.test(p.n);
+  return { D:de(p => c(p) === 'D'), ...(conL ? { L:de(p => c(p) === 'L' && !esLr(p)), Lr:de(p => c(p) === 'L' && esLr(p)) } : { Lr:de(p => c(p) === 'L') }), W:de(p => c(p) === 'W'),
     Ex:xy('E', /^(F|S|E)/i, 'x'), Ey:xy('E', /^(F|S|E)/i, 'y'), Tx:xy('E', /^T/i, 'x'), Ty:xy('E', /^T/i, 'y'),
     IMPx:xy('N', /^IMP/i, 'x'), IMPy:xy('N', /^IMP/i, 'y') };
 }
@@ -105,13 +112,15 @@ function generar(K, conSismo){
         casosE.push({ P:P.toUpperCase(), sp, st, ss, sq, ts, nom:P === 'x' ? p1 + p2 : p2 + (p2 ? p1.replace(/^(?=F)/, '+') : p1) });
       }
   }
-  // Resistencia B.2.4.2 (L = 0: cubiertas, la viva es Lr)
+  // Resistencia B.2.4.2. Cubiertas (metálico): L = 0 y la viva es Lr. Con viva de entrepiso (concreto, conL): L y Lr por separado,
+  // y L con factor fL (1.0, o 0.5 si la viva es ≤ 4.8 kN/m² y no es garaje ni sitio de reunión) en B.2.4-3, -4 y -5.
+  const cW = K.conW !== false, cL = !!K.conL, fL = num(K.fL) === 0.5 ? 0.5 : 1, L = f => cL ? [T('L', f)] : [];
   add('U1', 'Resistencia', 'B.2.4-1', [T('D', 1.4)]);
-  add('U2', 'Resistencia', 'B.2.4-2', [T('D', 1.2), T('Lr', 0.5)]);
-  add('U3', 'Resistencia', 'B.2.4-3', [T('D', 1.2), T('Lr', 1.6)]);
-  add('U4', 'Resistencia', 'B.2.4-3', [T('D', 1.2), T('Lr', 1.6), T('W', 0.8)]);
-  add('U5', 'Resistencia', 'B.2.4-4', [T('D', 1.2), T('W', 1.6), T('Lr', 0.5)]);
-  add('U6', 'Resistencia', 'B.2.4-6', [T('D', 0.9), T('W', 1.6)]);
+  add('U2', 'Resistencia', 'B.2.4-2', [T('D', 1.2), ...(cL ? [T('L', 1.6)] : []), T('Lr', 0.5)]);
+  add('U3', 'Resistencia', 'B.2.4-3', [T('D', 1.2), T('Lr', 1.6), ...L(fL)]);
+  if(cW) add('U4', 'Resistencia', 'B.2.4-3', [T('D', 1.2), T('Lr', 1.6), T('W', 0.8)]);
+  if(cW) add('U5', 'Resistencia', 'B.2.4-4', [T('D', 1.2), T('W', 1.6), ...L(fL), T('Lr', 0.5)]);
+  if(cW) add('U6', 'Resistencia', 'B.2.4-6', [T('D', 0.9), T('W', 1.6)]);
   // Método de envolventes (el de Amo): componentes sin reducir → envolvente por dirección → 1.2D / 0.9D + ENV/R
   const nomE = { X:(K.nomEX || '100% X 30% Y').trim(), Y:(K.nomEY || '30% X 100% Y').trim() };
   if(env && casosE.length){
@@ -123,24 +132,28 @@ function generar(K, conSismo){
       add(n, 'Sismo: componentes', 'A.3.6.3', c.ts.map(t => T(t.k, t.f * (aj ? Rd[P] : Rd[dirT(t.k)]))), aj ? 'sin reducir; 30 % ajustado a Rx/Ry' : 'sin reducir'); out[out.length - 1].dir = c.P; });
     for(const P of ['X','Y']) add(nomE[P], 'Sismo: envolventes', 'A.3.6.3', casosE.filter(c => c.P === P).map(c => T('@' + c.id, 1, c.id)), 'derivas y torsión', 'Envelope');
     const eE = P => 1 / Rd[P.toLowerCase()], nR = P => R.dos ? `E = envolvente / R${P.toLowerCase()}` : 'E = envolvente / R';
-    for(const P of ['X','Y']) add(`U7${P}`, 'Resistencia', 'B.2.4-5', [T('D', 1.2), T('@' + nomE[P], eE(P), 'E' + P)], nR(P));
+    for(const P of ['X','Y']) add(`U7${P}`, 'Resistencia', 'B.2.4-5', [T('D', 1.2), ...L(fL), T('@' + nomE[P], eE(P), 'E' + P)], nR(P));
     for(const P of ['X','Y']) add(`U8${P}`, 'Resistencia', 'B.2.4-7', [T('D', 0.9), T('@' + nomE[P], eE(P), 'E' + P)], nR(P));
   } else {
-    casosE.forEach((c, i) => add(`U7-${i+1}`, 'Resistencia', 'B.2.4-5', [T('D', 1.2), ...c.ts], 'E = Fs/R'));
+    casosE.forEach((c, i) => add(`U7-${i+1}`, 'Resistencia', 'B.2.4-5', [T('D', 1.2), ...L(fL), ...c.ts], 'E = Fs/R'));
     casosE.forEach((c, i) => add(`U8-${i+1}`, 'Resistencia', 'B.2.4-7', [T('D', 0.9), ...c.ts], 'E = Fs/R'));
   }
   // Servicio B.2.3.1
   if(K.servicio){
-    add('S1', 'Servicio', 'B.2.3-1', [T('D', 1)]);
-    add('S2', 'Servicio', 'B.2.3-3', [T('D', 1), T('Lr', 1)]);
-    add('S3', 'Servicio', 'B.2.3-5', [T('D', 1), T('W', 1)]);
-    add('S4', 'Servicio', 'B.2.3-6', [T('D', 1), T('W', 0.75), T('Lr', 0.75)]);
-    add('S5', 'Servicio', 'B.2.3-7', [T('D', 0.6), T('W', 1)]);
+    let ns = 0; const sv = (ref, ts) => add(`S${++ns}`, 'Servicio', ref, ts);
+    sv('B.2.3-1', [T('D', 1)]);
+    if(cL) sv('B.2.3-2', [T('D', 1), T('L', 1)]);
+    sv('B.2.3-3', [T('D', 1), T('Lr', 1)]);
+    if(cL) sv('B.2.3-4', [T('D', 1), T('L', 0.75), T('Lr', 0.75)]);
+    if(cW) sv('B.2.3-5', [T('D', 1), T('W', 1)]);
+    if(cW) sv('B.2.3-6', [T('D', 1), T('W', 0.75), ...(cL ? [T('L', 0.75)] : []), T('Lr', 0.75)]);
+    if(cW) sv('B.2.3-7', [T('D', 0.6), T('W', 1)]);
+    const n1 = ns + 1, n2 = ns + 2;
     if(K.servicioSismo && env && casosE.length) for(const P of ['X','Y']){
-      add(`S6${P}`, 'Servicio', 'B.2.3-5', [T('D', 1), T('@' + nomE[P], 0.7 / Rd[P.toLowerCase()], 'E' + P)], '0.7E');
-      add(`S7${P}`, 'Servicio', 'B.2.3-8', [T('D', 0.6), T('@' + nomE[P], 0.7 / Rd[P.toLowerCase()], 'E' + P)], '0.7E'); }
-    if(K.servicioSismo && !env) casosE.forEach((c, i) => add(`S6-${i+1}`, 'Servicio', 'B.2.3-5', [T('D', 1), ...c.ts.map(t => T(t.k, t.f * 0.7))], '0.7E'));
-    if(K.servicioSismo && !env) casosE.forEach((c, i) => add(`S7-${i+1}`, 'Servicio', 'B.2.3-8', [T('D', 0.6), ...c.ts.map(t => T(t.k, t.f * 0.7))], '0.7E'));
+      add(`S${n1}${P}`, 'Servicio', 'B.2.3-5', [T('D', 1), T('@' + nomE[P], 0.7 / Rd[P.toLowerCase()], 'E' + P)], '0.7E');
+      add(`S${n2}${P}`, 'Servicio', 'B.2.3-8', [T('D', 0.6), T('@' + nomE[P], 0.7 / Rd[P.toLowerCase()], 'E' + P)], '0.7E'); }
+    if(K.servicioSismo && !env) casosE.forEach((c, i) => add(`S${n1}-${i+1}`, 'Servicio', 'B.2.3-5', [T('D', 1), ...c.ts.map(t => T(t.k, t.f * 0.7))], '0.7E'));
+    if(K.servicioSismo && !env) casosE.forEach((c, i) => add(`S${n2}-${i+1}`, 'Servicio', 'B.2.3-8', [T('D', 0.6), ...c.ts.map(t => T(t.k, t.f * 0.7))], '0.7E'));
   }
   // Derivas (A.6): fuerzas sísmicas sin dividir por R
   if(K.derivas && casosE.length && !env){
@@ -150,7 +163,7 @@ function generar(K, conSismo){
   // Impacto de vehículos (combinación aparte, criterio de Amo)
   if(K.impacto){
     for(const [s, ax] of [[1, 'x'], [-1, 'x'], [1, 'y'], [-1, 'y']])
-      add(`IMP${ax.toUpperCase()}${s > 0 ? '+' : '-'}`, 'Impacto', 'Criterio del diseñador', [T('D', 1.2), T('IMP' + ax, s), T('Lr', 1.0)]);
+      add(`IMP${ax.toUpperCase()}${s > 0 ? '+' : '-'}`, 'Impacto', 'Criterio del diseñador', [T('D', 1.2), T('IMP' + ax, s), T(cL ? 'L' : 'Lr', 1.0)]);
   }
   // Otras escritas a mano: "1.2D + 1.0IMPx"
   (K.otras || []).forEach((o, i) => { const ts = leerExpr(o.txt); if(ts.length) add(o.nom || `OTRA${i+1}`, 'Otras', 'Criterio del diseñador', ts); });
@@ -158,7 +171,7 @@ function generar(K, conSismo){
 }
 
 function leerExpr(txt){
-  const ts = [], re = /([+\-−]?)\s*(\d*[.,]?\d*)\s*\*?\s*(IMPx|IMPy|Lr|Ex|Ey|Tx|Ty|D|W)\b/gi;
+  const ts = [], re = /([+\-−]?)\s*(\d*[.,]?\d*)\s*\*?\s*(IMPx|IMPy|Lr|L|Ex|Ey|Tx|Ty|D|W)\b/gi;
   let m; while((m = re.exec(String(txt || '')))){
     const sg = m[1] === '-' || m[1] === '−' ? -1 : 1, f = m[2] ? num(m[2]) : 1;
     const k = Object.keys(SIMB).find(s => s.toLowerCase() === m[3].toLowerCase());
@@ -187,12 +200,12 @@ function calcular(K, conSismo){
 // Tabla para pegar en «Interactive Database Editing → Combination Definitions» del software (27-nov, captura de Amo, v24.2):
 // mismas columnas y en el mismo orden que muestra esa ventana; ComboType, AutoDesign y los diseños solo en la primera fila de cada combinación.
 // El tipo de caso (patrón o combinación) lo deduce el software por el nombre. Componentes antes de las envolventes que las usan.
-function tablaSAP(lista){
+function tablaSAP(lista, op = {}){
   const filas = [['ComboName', 'ComboType', 'AutoDesign', 'CaseName', 'ModeNumber', 'ScaleFactor', 'SteelDesign', 'ConcDesign', 'AlumDesign', 'ColdDesign']];
   for(const c of lista){
     const res = c.grupo === 'Resistencia' || c.grupo === 'Impacto' || c.grupo === 'Otras';
     Object.entries(c.sap).forEach(([p, f], i) => filas.push(i === 0
-      ? [c.id, c.tipo || 'Linear Add', 'No', p, '', f, res ? 'Strength' : 'None', 'None', 'None', 'None']
+      ? [c.id, c.tipo || 'Linear Add', 'No', p, '', f, res && !op.conc ? 'Strength' : 'None', res && op.conc ? 'Strength' : 'None', 'None', 'None']
       : [c.id, '', '', p, '', f, '', '', '', '']));
   }
   return filas.map(r => r.join('\t')).join('\n');
@@ -201,14 +214,14 @@ function tablaSAP(lista){
 // Archivo para importar en el software (5-dic, Amo confirmó que File → Import → .s2k «agregar al modelo existente» funciona en su v24.2):
 // tabla «COMBINATION DEFINITIONS» con el mismo formato del archivo que exporta el software (sin GUID; el software los crea al importar).
 // CaseType = «Response Combo» si el término es otra combinación de la lista (envolventes, U7/U8…), si no «Linear Static» (caso de carga).
-function s2kSAP(lista){
+function s2kSAP(lista, op = {}){
   const q = v => /^[A-Za-z0-9_.+\-]+$/.test(String(v)) ? String(v) : `"${String(v).replace(/"/g, "'")}"`, ids = new Set(lista.map(c => c.id));
   const L = ['TABLE:  "COMBINATION DEFINITIONS"'];
   for(const c of lista){
     const res = c.grupo === 'Resistencia' || c.grupo === 'Impacto' || c.grupo === 'Otras';
     Object.entries(c.sap).forEach(([p, f], i) => {
       const ct = `CaseType=${q(ids.has(p) ? 'Response Combo' : 'Linear Static')}   CaseName=${q(p)}   ScaleFactor=${f}`;
-      L.push(i === 0 ? `   ComboName=${q(c.id)}   ComboType=${q(c.tipo || 'Linear Add')}   AutoDesign=No   ${ct}   SteelDesign=${res ? 'Strength' : 'None'}   ConcDesign=None   AlumDesign=None   ColdDesign=None`
+      L.push(i === 0 ? `   ComboName=${q(c.id)}   ComboType=${q(c.tipo || 'Linear Add')}   AutoDesign=No   ${ct}   SteelDesign=${res && !op.conc ? 'Strength' : 'None'}   ConcDesign=${res && op.conc ? 'Strength' : 'None'}   AlumDesign=None   ColdDesign=None`
         : `   ComboName=${q(c.id)}   ${ct}`);
     });
   }

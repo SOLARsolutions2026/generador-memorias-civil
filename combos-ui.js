@@ -5,6 +5,8 @@ function datosK(){
   const K = m.anexos.K = m.anexos.K || {};
   const d = Combos.defaults(); for(const k in d) if(K[k] === undefined) K[k] = d[k];
   for(const k in d.pat) if(K.pat[k] === undefined) K.pat[k] = d.pat[k];
+  // Pórtico de concreto (29-dic): viva de entrepiso L aparte de la de cubierta Lr, sistemas de concreto, sin impacto ni viento por defecto
+  if(m.tipo === 'concreto' && !K._con){ Object.assign(K, { conL:true, conW:false, impacto:false, sisR:'cdmo', sisY:'cdmo', _con:1 }); K.pat.L = 'LIVE'; K.pat.Lr = 'Lr'; }
   return K;
 }
 const sismoK = () => S.m.anexos?.B?.aplica !== false;
@@ -15,10 +17,20 @@ function sincronizarIrregular(){
   B.irregular = Combos.coefR(K).irregular;
 }
 
+// Valores de carga del avalúo (concreto): rangos por zona de todos los niveles
+function valoresConK(RB){
+  const X = datosCA(), D = [], L = [], Lr = [];
+  for(const v of X.niv) for(const z of v.zonas){ const r = zonaCA(X, v.com, z); if(!(r.A > 0)) continue; D.push(r.D); (/\(Lr\)|cubierta/i.test(z.uso || '') ? Lr : L).push(r.L); }
+  const rg = a => !a.length ? '—' : Math.min(...a) === Math.max(...a) ? `${fx(a[0],2)} kN/m²` : `${fx(Math.min(...a),2)} a ${fx(Math.max(...a),2)} kN/m²`;
+  const o = { D:`${rg(D)} por zona`, L:`${rg(L)} por zona`, Lr:Lr.length ? `${rg(Lr)} (zonas de cubierta)` : '—', W:'si aplica' };
+  if(RB?.ok && RB.multi){ o.Tx = `ΣMt = ${fx(RB.tx.dist.filas.reduce((s, f) => s + f.Mt, 0),2)} kN·m (por nivel)`; o.Ty = `ΣMt = ${fx(RB.ty.dist.filas.reduce((s, f) => s + f.Mt, 0),2)} kN·m (por nivel)`;
+    o.Ex = `Vs = ${fx(RB.tx.Vs,2)} kN (Fx por nivel)`; o.Ey = `Vs = ${fx(RB.ty.Vs,2)} kN (Fy por nivel)`; }
+  return o;
+}
 let irrAbierta = null;   // fila de irregularidad abierta (solo una)
 function paneCombos(){
   const K = datosK(), sis = sismoK(), ro_ = esIng() ? '' : 'disabled', M = S.m.anexos?.C?.modelo;
-  if(K.patAuto && M?.ok){ const p = Combos.patronesDeModelo(M, AnexoC.categoria); if(p){ for(const k in p) if(p[k]) K.pat[k] = p[k]; K.patAuto = false; guardarMemoria(); } }
+  if(K.patAuto && M?.ok){ const p = Combos.patronesDeModelo(M, AnexoC.categoria, K.conL); if(p){ for(const k in p) if(p[k]) K.pat[k] = p[k]; K.patAuto = false; guardarMemoria(); } }
   const seg = (attr, val, si) => `<div class="seg sm" role="group"><button type="button" ${attr}="1" class="${val ? 'on' : ''}" ${ro_}>${si || 'Sí'}</button><button type="button" ${attr}="0" class="${!val ? 'on' : ''}" ${ro_}>No</button></div>`;
   const torAuto = !!K.tor?.res?.ok;
   // Revisión numérica de las demás irregularidades (24-nov): con datos completos fija el Sí/No
@@ -50,7 +62,8 @@ function paneCombos(){
   if(!sis) h += `<div class="note green"><b>Sin análisis sísmico.</b> No se evalúan irregularidades ni se generan combinaciones con sismo.</div></div>`;
   else {
     // Escoger el sistema (opción A de Amo, 27-nov): lista agrupada con nombres cortos y pastillas con los datos
-    const GRP_S = [['mom', 'Pórticos de acero resistentes a momento · Tabla A.3-3'], ['comb', 'Sistema combinado con diagonales concéntricas · Tabla A.3-2'], ['otro', 'Otro']];
+    const GRP_S = S.m.tipo === 'concreto' ? [['con', 'Pórticos de concreto reforzado resistentes a momento · Tabla A.3-3'], ['otro', 'Otro']]
+      : [['mom', 'Pórticos de acero resistentes a momento · Tabla A.3-3'], ['comb', 'Sistema combinado con diagonales concéntricas · Tabla A.3-2'], ['otro', 'Otro']];
     const selSis = (campo, val) => `<div class="f"><select class="sis-sel" data-a="${campo}" data-re="1" ${ro_}>${GRP_S.map(([g, t]) => `<optgroup label="${esc(t)}">${Combos.R0S.filter(x => x.g === g).map(x => `<option value="${x.k}" ${x.k === val ? 'selected' : ''}>${esc(x.c + (x.R0 ? ` · R0 ${fx(x.R0,1)}` : ''))}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
     const pills = (sx, R0, om, Rv, nR) => `<div class="sis-pills">${sx.tab ? `<span>Tabla <b>${sx.tab}</b></span>` : ''}<span>R0 <b>${fx(R0,1)}</b></span><span>Ω0 <b>${fx(om,1)}</b></span>${sx.niv ? `<span>Disipación <b>${sx.niv.toUpperCase()}</b></span>` : ''}<span>${nR} <b>${fx(Rv,2)}</b></span></div>`;
     const caja = (tit, campo, val, sx, R0, om, Rv, nR, otro) => `<div class="sis-box"><h5>${tit}</h5>${selSis(campo, val)}
@@ -70,7 +83,8 @@ function paneCombos(){
       <div class="hint" style="margin-top:6px">Estructura <b>${R.irregular ? 'irregular' : 'regular'}</b>: en la comparación modal del Anexo B se exige el ${R.irregular ? '90' : '80'} % de Vs (se actualiza solo). Las fuerzas sísmicas de diseño se dividen por ${R.dos ? 'el R de su sentido (Ex/Rx, Ey/Ry)' : 'R (E = Fs/R)'}.</div></div>`;
   }
   // 2. Resumen de cargas y patrones
-  const A = datosA(), RA = AnexoA.calcular(A), RB = sis && S.m.anexos?.B ? calcB() : null;
+  const esCon = S.m.tipo === 'concreto';
+  const A = esCon ? null : datosA(), RA = esCon ? {} : AnexoA.calcular(A), RB = sis && S.m.anexos?.B ? calcB() : null;
   const el = RA.paneles ? { n:'riel de paneles', D:RA.paneles.Dr, L:RA.paneles.Lr3, w:RA.viento.ok ? RA.viento.porElem.find(e => e.id === 'riel') : null } : null;
   const co = RA.lamina ? { n:'correa', D:RA.lamina.Dr, L:RA.lamina.Lr3, w:RA.viento.ok ? RA.viento.porElem.find(e => e.id === 'correa') : null } : null;
   const vals = x => [el, co].filter(Boolean).map(e => x(e)).filter(Boolean).join('<br/>') || '—';
@@ -79,12 +93,14 @@ function paneCombos(){
     W: vals(e => e.w ? `+${fx(e.w.Wp,3)} / −${fx(e.w.Ws,3)} kN/m (${e.n})` : ''),
     Ex: RB?.ok ? `Vs = ${fx(RB.tx.Vs,2)} kN` : '—', Ey: RB?.ok ? `Vs = ${fx(RB.ty.Vs,2)} kN` : '—',
     Tx: RB?.ok ? `Mt = ${fx(RB.MtX,2)} kN·m` : '—', Ty: RB?.ok ? `Mt = ${fx(RB.MtY,2)} kN·m` : '—', IMPx:'según criterio del diseñador', IMPy:'según criterio del diseñador' };
-  const fuente = { D:'Anexo A', Lr:'Anexo A', W:'Anexo A', Ex:'Anexo B', Ey:'Anexo B', Tx:'Anexo B', Ty:'Anexo B', IMPx:'—', IMPy:'—' };
-  const usados = Object.keys(Combos.SIMB).filter(k => sis || !['Ex','Ey','Tx','Ty'].includes(k)).filter(k => K.impacto || !k.startsWith('IMP'));
+  if(esCon) Object.assign(val, valoresConK(RB));
+  const fuente = { D:'Anexo A', L:'Anexo A', Lr:'Anexo A', W:esCon ? '—' : 'Anexo A', Ex:'Anexo B', Ey:'Anexo B', Tx:'Anexo B', Ty:'Anexo B', IMPx:'—', IMPy:'—' };
+  const usados = Object.keys(Combos.SIMB).filter(k => sis || !['Ex','Ey','Tx','Ty'].includes(k)).filter(k => K.impacto || !k.startsWith('IMP'))
+    .filter(k => k !== 'L' || K.conL).filter(k => k !== 'W' || K.conW !== false);
   h += `<div class="card"><div class="ct">Resumen de cargas y patrones del modelo</div>
     ${tabla(['Símbolo','Carga','Valor','Viene de','Patrón(es) en el modelo'], usados.map(k => [`<b>${k}</b>`, Combos.SIMB[k], val[k], fuente[k],
       `<input data-a="pat.${k}" value="${esc(K.pat[k] || '')}" placeholder="nombre en el modelo" ${ro_} style="min-width:150px"/>`]))}
-    <div class="hint" style="margin-top:6px">Si un símbolo usa varios patrones, sepáralos con coma (p. ej. «DEAD, DEAD SI»). La viva de cubierta se trata como Lr.</div>
+    <div class="hint" style="margin-top:6px">Si un símbolo usa varios patrones, sepáralos con coma (p. ej. «DEAD, DEAD SI»). ${K.conL ? 'La viva de entrepiso es L y la de cubierta es Lr.' : 'La viva de cubierta se trata como Lr.'}</div>
     ${M?.ok && esIng() ? '<button class="btn sm" type="button" id="patModelo" style="margin-top:8px">↺ Tomar los nombres del modelo del Anexo C</button>' : ''}</div>`;
   // 3. Combinaciones
   const RK = calcK();
@@ -94,6 +110,8 @@ function paneCombos(){
       ${K.metodoE === 'lineal' ? `<label class="chk"><input type="checkbox" data-a="derivas" data-re="1" ${K.derivas ? 'checked' : ''} ${ro_}/> Combinaciones para derivas (A.6, sin dividir por R)</label>` : ''}` : ''}
       <label class="chk"><input type="checkbox" data-a="servicio" data-re="1" ${K.servicio ? 'checked' : ''} ${ro_}/> Servicio (B.2.3)</label>
       ${sis && K.servicio ? `<label class="chk"><input type="checkbox" data-a="servicioSismo" data-re="1" ${K.servicioSismo ? 'checked' : ''} ${ro_}/> Servicio con sismo (0.7E)</label>` : ''}
+      ${esCon ? `<label class="chk"><input type="checkbox" data-a="conW" data-re="1" ${K.conW !== false ? 'checked' : ''} ${ro_}/> Viento (W)</label>
+      <label class="chk"><input type="checkbox" data-fl="1" ${K.fL === '0.5' ? 'checked' : ''} ${ro_}/> 0.5L en vez de 1.0L en U3, U5 y U7 (B.2.4.2: viva ≤ 4.8 kN/m², sin garajes ni sitios de reunión pública)</label>` : ''}
       <label class="chk"><input type="checkbox" data-a="impacto" data-re="1" ${K.impacto ? 'checked' : ''} ${ro_}/> Impacto de vehículos (1.2D + 1.0IMP + 1.0L)</label></div>
     ${sis ? `<div class="fg g4" style="margin-top:10px;align-items:end"><div class="f span2"><label>Método para el sismo</label><div class="seg" role="group"><button type="button" data-met="env" class="${K.metodoE !== 'lineal' ? 'on' : ''}" ${ro_}>Envolventes (100 % X / 100 % Y)</button><button type="button" data-met="lineal" class="${K.metodoE === 'lineal' ? 'on' : ''}" ${ro_}>Combinación por combinación</button></div></div>
       ${K.metodoE !== 'lineal' ? fIn(K,'nomEX','Nombre envolvente X',{num:false,ph:'100% X 30% Y'}) + fIn(K,'nomEY','Nombre envolvente Y',{num:false,ph:'30% X 100% Y'}) : ''}</div>
@@ -109,9 +127,9 @@ function paneCombos(){
         `<span class="ids">${Object.entries(c.sap).map(([p, f]) => esc(p) + ' ' + f).join(' · ')}</span>`]), 'comb-tb')}`; }).join('')}
     <h4 class="sub">Otras combinaciones (escritas a mano)</h4>
     ${(K.otras || []).map((o, i) => `<div class="xrow" style="grid-template-columns:minmax(0,.6fr) minmax(0,2fr) auto"><div class="f"><input data-a="otras.${i}.nom" value="${esc(o.nom || '')}" placeholder="Nombre" ${ro_}/></div>
-      <div class="f"><input data-a="otras.${i}.txt" value="${esc(o.txt || '')}" placeholder="Ej.: 1.2D + 1.0IMPx + 0.5Lr" ${ro_}/></div>${esIng() ? `<button class="btn sm danger" type="button" data-delk="${i}" aria-label="Quitar">✕</button>` : ''}</div>`).join('')}
+      <div class="f"><input data-a="otras.${i}.txt" value="${esc(o.txt || '')}" placeholder="${K.conL ? 'Ej.: 1.2D + 1.0L + 0.5Lr' : 'Ej.: 1.2D + 1.0IMPx + 0.5Lr'}" ${ro_}/></div>${esIng() ? `<button class="btn sm danger" type="button" data-delk="${i}" aria-label="Quitar">✕</button>` : ''}</div>`).join('')}
     ${esIng() ? '<button class="btn sm" type="button" id="addK" style="margin-top:6px">＋ Agregar combinación</button>' : ''}
-    <div class="hint" style="margin-top:4px">Símbolos: ${Object.keys(Combos.SIMB).join(', ')}.</div>
+    <div class="hint" style="margin-top:4px">Símbolos: ${Object.keys(Combos.SIMB).filter(k => k !== 'L' || K.conL).join(', ')}.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" type="button" id="copiaK">📋 Copiar tabla para el software / Excel</button><button class="btn" type="button" id="bajaK">⬇ Descargar (.txt)</button><button class="btn" type="button" id="s2kK">⬇ Archivo para importar (.s2k)</button></div>
     <p class="hint" style="margin-top:6px">Para importar: en el software, File → Import → SAP2000 .s2k Text File → «Add to existing model». Antes borre las combinaciones con el mismo nombre (o todas las que reemplaza), porque si ya existen el software avisa error. Los nombres de los casos (D, Lr, W, Fx…) deben ser los mismos del modelo.</p>
     <div class="hint" style="margin-top:6px">La tabla sale con las mismas columnas de la ventana del software (ComboName, ComboType, AutoDesign, CaseName, ModeNumber, ScaleFactor y los cuatro diseños), una fila por caso, con las componentes antes de las envolventes. Para pegarla: <b>Edit → Interactive Database Editing → Combination Definitions</b>; borre primero todas las filas que haya (selecciónelas y «Delete Rows») y pegue en la primera celda de ComboName; revise y dé «Apply to Model». Al subir el modelo en el Anexo C, la app revisa que las combinaciones estén con los mismos factores.</div></div>`;
@@ -148,14 +166,15 @@ function paneCombos(){
     if(inp.dataset.re) paneCombos();
   }));
   // al salir de un campo de texto se redibuja (para ver los factores nuevos sin perder el foco mientras se escribe)
+  $$('[data-fl]').forEach(i => i.onchange = () => { K.fL = i.checked ? '0.5' : '1'; guardarMemoria(); paneCombos(); });
   $$('#pane input[data-a^="pat."], #pane input[data-a^="otras."], #pane input[data-a="R0"], #pane input[data-a="R0y"], #pane input[data-a="Om0"], #pane input[data-a="Om0y"], #pane input[data-a^="nomE"]').forEach(i => i.addEventListener('change', () => paneCombos()));
   if($('#patModelo')) $('#patModelo').onclick = () => { const p = Combos.patronesDeModelo(M, AnexoC.categoria); for(const k in p) if(p[k]) K.pat[k] = p[k]; guardarMemoria(); paneCombos(); toast('Nombres tomados del modelo.'); };
   if($('#addK')) $('#addK').onclick = () => { K.otras.push({ nom:'', txt:'' }); guardarMemoria(); paneCombos(); };
   $$('[data-delk]').forEach(b => b.onclick = () => { K.otras.splice(+b.dataset.delk, 1); guardarMemoria(); paneCombos(); });
-  const txt = () => Combos.tablaSAP(calcK().activas);
+  const txt = () => Combos.tablaSAP(calcK().activas, { conc:S.m.tipo === 'concreto' });
   // Copiar = sin la fila de títulos (se pega directo en la primera celda de ComboName del software); Descargar = con títulos
   $('#copiaK').onclick = async () => { try{ await navigator.clipboard.writeText(txt().split('\n').slice(1).join('\n')); toast('Tabla copiada (sin títulos). Pégala en la primera celda de ComboName del software.'); }catch(e){ toast('No se pudo copiar; usa Descargar.'); } };
-  $('#s2kK').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Combos.s2kSAP(calcK().activas)], { type:'text/plain' })); a.download = `${S.m.consecutivo}_combinaciones.s2k`; a.click(); toast('Archivo listo: impórtelo con «Add to existing model».'); };
+  $('#s2kK').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Combos.s2kSAP(calcK().activas, { conc:S.m.tipo === 'concreto' })], { type:'text/plain' })); a.download = `${S.m.consecutivo}_combinaciones.s2k`; a.click(); toast('Archivo listo: impórtelo con «Add to existing model».'); };
   $('#bajaK').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt()], { type:'text/plain' })); a.download = `${S.m.consecutivo}_combinaciones.txt`; a.click(); };
 }
 
