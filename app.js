@@ -555,7 +555,7 @@ const ANEXOS_LISTO = {
     if(!A.tipo?.paneles && !A.tipo?.lamina) f.push('escoger paneles o cubierta');
     if(!R.viento.ok) f.push('geometría para el viento: ' + R.viento.faltan.join(', '));
     return f; } },
-  B: { n:'Anexo B', huella: an => huella(an.B, an.A), faltan(an){
+  B: { n:'Anexo B', huella: an => huella(an.B, S.m?.tipo === 'concreto' ? an.CA : an.A), faltan(an){
     if(!an.B) return ['datos del anexo'];
     if(an.B.aplica === false) return [];
     const R = calcB(); return R.ok ? [] : R.faltan; } },

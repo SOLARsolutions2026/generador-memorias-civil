@@ -75,7 +75,20 @@ function cargasDeA(A, RA){
   return out;
 }
 
-function calcular(B, A, RA){
+/* Varios pisos (29-dic, módulo de concreto): NIV = [{ id, n, z (m sobre la base), W (kN), Wd, Wa, Wm }] del avalúo de cargas.
+   W = ΣWx; h = altura del último nivel (si no se escribe); Cvx = Wx·hx^k / Σ Wi·hi^k (A.4.3-2) con el k de cada dirección;
+   Fx = Cvx·Vs; cortante del piso Vj = Σ Fx de ese nivel hacia arriba; torsión accidental por nivel Mt = Fx·e·dimensión perpendicular
+   (A.3.6.7.1), con las dimensiones del nivel (B.dimN[id] = { x, y }) o las generales. */
+function distribuir(NIV, B, t, dirX, dimX, dimY, e){
+  const sum = NIV.reduce((s, v) => s + v.W * Math.pow(v.z, t.k), 0);
+  let acum = 0;
+  const filas = NIV.map(v => { const d = (B.dimN || {})[v.id] || {}, dx = num(d.x) > 0 ? num(d.x) : dimX, dy = num(d.y) > 0 ? num(d.y) : dimY;
+    const whk = v.W * Math.pow(v.z, t.k), cvx = sum ? whk / sum : 0, F = cvx * t.Vs;
+    return { ...v, whk, cvx, F, dx, dy, brazo: dirX ? dy : dx, Mt: F * e * (dirX ? dy : dx) }; });
+  for(const f of filas){ acum += f.F; f.V = acum; }          // NIV viene de arriba hacia abajo
+  return { filas, sum };
+}
+function calcular(B, A, RA, NIV){
   const v = A?.viento || {};
   const Aa = num(B.Aa), Av = num(B.Av);
   const faltan = [];
@@ -88,7 +101,10 @@ function calcular(B, A, RA){
   p.Tc = Aa && Fa ? 0.48 * Av * Fv / (Aa * Fa) : 0;
   p.TL = 2.4 * Fv;
   const sis = SISTEMAS[B.sistema] || SISTEMAS[0];
-  const hA = num(v.Hr), h = num(B.h) > 0 ? num(B.h) : hA;
+  const multi = Array.isArray(NIV);
+  const niv = multi ? NIV.filter(x => num(x.z) > 0).map(x => ({ ...x, z:num(x.z), W:num(x.W) })).sort((a, b) => b.z - a.z) : null;
+  if(multi && !niv.length) faltan.push('niveles con altura en el avalúo de cargas');
+  const hA = multi ? (niv.length ? niv[0].z : 0) : num(v.Hr), h = num(B.h) > 0 ? num(B.h) : hA;
   if(!(h > 0)) faltan.push('altura h');
   const Ta = sis.Ct * Math.pow(h, sis.a);
   const Cu = Math.max(1.75 - 1.2 * Av * Fv, 1.2), CuTa = Cu * Ta;
@@ -113,11 +129,13 @@ function calcular(B, A, RA){
   // ③ Otras cargas (anuncios, tanques, equipos…)
   const otras = (B.otras || []).map(o => ({ ...o, kN: num(o.cant) * num(o.pu) * G / 1000 }));
   const Wotras = otras.reduce((s, o) => s + o.kN, 0);
-  const W = Wcargas + Wprop + Wotras;
+  const W = multi ? niv.reduce((s, x) => s + x.W, 0) : Wcargas + Wprop + Wotras;
+  if(multi && !(W > 0)) faltan.push('peso de los niveles');
   tx.Vs = tx.Sa * W; ty.Vs = ty.Sa * W;                                            // Vs = Sa·g·M = Sa·W (A.4.3-1)
   // Torsión accidental (A.3.6.7.1): excentricidad 5 % de la dimensión perpendicular a la fuerza
   const dimX = num(B.dimX) > 0 ? num(B.dimX) : num(v.L), dimY = num(B.dimY) > 0 ? num(B.dimY) : num(v.W), e = num(B.excent, 0.05);
   const MtX = tx.Vs * e * dimY, MtY = ty.Vs * e * dimX;   // fuerza en X → brazo en Y; fuerza en Y → brazo en X
+  if(multi){ tx.dist = distribuir(niv, B, tx, true, dimX, dimY, e); ty.dist = distribuir(niv, B, ty, false, dimX, dimY, e); }
   // Comparación con el análisis modal de SAP2000 (A.4.2.1 y A.5.4.5)
   const pct = B.irregular ? 0.90 : 0.80;
   const modal = [['X', tx, num(B.Vtx)], ['Y', ty, num(B.Vty)]].map(([dir, t, Vt]) => {
@@ -127,10 +145,10 @@ function calcular(B, A, RA){
   // Puntos del espectro para la gráfica
   const Tmax = Math.max(6, p.TL * 1.15), pts = [];
   if(Aa > 0 && Av > 0) for(let t = 0; t <= Tmax + 1e-9; t += Tmax / 240) pts.push([t, Sa(t, p)]);
-  return { ok: !faltan.length, faltan, p, FaT, FvT, sis, h, hA, Ta, Cu, CuTa, tx, ty, areaAuto, area, cargas, wArea, Wcargas, perfiles, Wprop, otras, Wotras, W,
+  return { ok: !faltan.length, faltan, multi, niv, p, FaT, FvT, sis, h, hA, Ta, Cu, CuTa, tx, ty, areaAuto, area, cargas, wArea, Wcargas, perfiles, Wprop, otras, Wotras, W,
     dimX, dimY, e, MtX, MtY, modal, pct, pts, Tmax };
 }
 
-const api = { foto, mismaFoto, G, PERFILES, clave, FA, FV, IMP, GRUPOS, SUELOS, SISTEMAS, defaults, calcular, Sa, kExp, interp, num };
+const api = { foto, mismaFoto, G, PERFILES, clave, FA, FV, IMP, GRUPOS, SUELOS, SISTEMAS, defaults, calcular, distribuir, Sa, kExp, interp, num };
 if(typeof module !== 'undefined') module.exports = api; else root.AnexoB = api;
 })(typeof window !== 'undefined' ? window : globalThis);

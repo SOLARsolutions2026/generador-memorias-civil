@@ -7,10 +7,34 @@ function datosB(){
   const B = m.anexos.B = m.anexos.B || {};
   const d = AnexoB.defaults(); for(const k in d) if(B[k] === undefined) B[k] = d[k];
   // textos guardados antes de quitar el nombre del programa
+  if(m.tipo === 'concreto' && !B._con){ B.sistema = 1; B._con = 1; }   // pórticos de concreto (Ct 0.047, α 0.9)
   if(/SAP2000/.test(B.estructura?.sapFuente || '')) B.estructura.sapFuente = B.estructura.sapFuente.replace(/SAP2000( v[\d.]+)?\s*—\s*/,'').replace(/SAP2000/g, 'modelo');
   return B;
 }
-function calcB(){ const B = datosB(), A = datosA(); return AnexoB.calcular(B, A, AnexoA.calcular(A)); }
+const esConB = () => S.m?.tipo === 'concreto';
+// Niveles del avalúo de cargas (paso A del pórtico de concreto), de arriba hacia abajo; la base no cuenta
+function nivelesB(){ const X = datosCA(), R = resumenCA(X);
+  return R.filas.map(f => ({ id:f.v.id, n:f.v.n, z:nCA(f.v.z), W:f.r.W, Wd:f.r.DA, Wa:f.r.ot, Wm:f.r.pp })); }
+function calcB(){ const B = datosB(); if(esConB()) return AnexoB.calcular(B, null, null, nivelesB());
+  const A = datosA(); return AnexoB.calcular(B, A, AnexoA.calcular(A)); }
+// Peso sísmico por nivel (concreto): viene del avalúo, solo lectura
+function pesoConHTML(R){ const N = R.niv || [];
+  return `<div class="card"><div class="ct">B-2.1 Peso sísmico W por nivel</div>
+    <p class="hint" style="margin:0 0 6px">Sale del paso A «Avalúo de cargas por nivel» (pestaña «Resumen para el modelo»). Para cambiarlo, corríjalo allá. La base (+0.00) no entra en W.</p>
+    ${N.length ? `<div class="tw"><table class="t wtab"><thead><tr><th>Nivel</th><th class="n">Altura hx [m]</th><th class="n">Muerta de las zonas [kN]</th><th class="n">Elementos aparte [kN]</th><th class="n">Peso propio del modelo [kN]</th><th class="n">Wx [kN]</th></tr></thead><tbody>
+      ${N.map(v => `<tr><td>${esc(v.n)}</td><td class="n">${fx(v.z,2)}</td><td class="n">${fx(v.Wd||0,1)}</td><td class="n">${fx(v.Wa||0,1)}</td><td class="n">${v.Wm ? fx(v.Wm,1) : '—'}</td><td class="n"><b>${fx(v.W,1)}</b></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="note amber">El avalúo de cargas todavía no tiene niveles con altura. Créelos en el paso A.</div>'}
+    <div class="nav-btns" style="margin-top:6px"><button class="btn sm" type="button" id="irCA">← Ir al avalúo de cargas</button></div>
+    <div class="wtot"><span>W = Σ Wx</span><span id="wtot">${fx(R.W,2)} kN (${fx(R.W*1000/AnexoB.G,0)} kg)</span></div></div>`;
+}
+// Medidas de cada planta para la torsión accidental (vacío = las generales)
+function dimNivHTML(B, R){ if(!R.niv?.length) return ''; const ro_ = esIng() ? '' : 'disabled', dN = B.dimN || {};
+  return `<details class="ca-det" ${Object.keys(dN).some(k => dN[k]?.x || dN[k]?.y) ? 'open' : ''}><summary>Medidas de la planta de cada nivel (si cambian entre pisos)</summary>
+    <div class="tw"><table class="t wtab"><thead><tr><th>Nivel</th><th>Dimensión en X [m]</th><th>Dimensión en Y [m]</th></tr></thead><tbody>
+    ${R.niv.map(v => `<tr><td>${esc(v.n)}</td><td><input data-dn="${v.id}" data-k="x" inputmode="decimal" value="${esc(dN[v.id]?.x ?? '')}" placeholder="${R.dimX ? fx(R.dimX,2) : '—'}" ${ro_}/></td>
+      <td><input data-dn="${v.id}" data-k="y" inputmode="decimal" value="${esc(dN[v.id]?.y ?? '')}" placeholder="${R.dimY ? fx(R.dimY,2) : '—'}" ${ro_}/></td></tr>`).join('')}
+    </tbody></table></div><div class="hint">Vacío = las dimensiones generales de arriba.</div></details>`;
+}
 
 function paneAnexoB(){
   if(typeof sincronizarIrregular === 'function') sincronizarIrregular();
@@ -46,10 +70,11 @@ function paneAnexoB(){
         ${fSel(B,'grupo','Grupo de uso',Object.entries(AnexoB.GRUPOS),{cls:'span2',h:'Coeficiente de importancia I (Tabla A.2.5-1)'})}</div></div>
       <div class="card"><div class="ct">B-1.2 Parámetros de la estructura</div><div class="fg g4">
         ${fSel(B,'sistema','Sistema estructural',AnexoB.SISTEMAS.map((s,i) => [i,`${s.nombre} (Ct ${s.Ct}, α ${s.a})`]),{cls:'span2',h:'Tabla A.4.2-1'})}
-        ${fIn(B,'h','Altura h [m]',{ph:R.hA ? fx(R.hA,2)+' (Hr del Anexo A)' : 'Escribe la altura',h:'Vacío = cumbrera Hr del Anexo A'})}
+        ${esConB() ? fIn(B,'h','Altura h [m]',{ph:R.hA ? fx(R.hA,2)+' (último nivel)' : 'Escribe la altura',h:'Vacío = altura del último nivel del avalúo, medida desde la base'})
+          : fIn(B,'h','Altura h [m]',{ph:R.hA ? fx(R.hA,2)+' (Hr del Anexo A)' : 'Escribe la altura',h:'Vacío = cumbrera Hr del Anexo A'})}
         <div class="hint" style="align-self:center">Los periodos del análisis modal se escriben en B-2.4; si no los escribes, se usa Ta.</div></div></div>
       <div class="card"><div class="ct">B-1.3 Espectro de diseño</div><div id="espB"></div></div>
-      <div class="card"><div class="ct">B-2.1 Peso sísmico W</div>
+      ${esConB() ? pesoConHTML(R) : `      <div class="card"><div class="ct">B-2.1 Peso sísmico W</div>
         <div class="fg g4">${fIn(B,'area','Área en planta [m²]',{ph:R.areaAuto ? fx(R.areaAuto,2)+' (L × W)' : '—',h:'Vacío = L × W del Anexo A'})}</div>
         <h4 class="sub">① Cargas por área del Anexo A <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:500">— se llenan solas; puedes quitar una o cambiar su área</span></h4>
         <div class="tw"><table class="t wtab"><thead><tr><th></th><th>Ítem</th><th>kg/m²</th><th>Área aplicada [m²]</th><th>Peso [kN]</th></tr></thead><tbody>
@@ -78,9 +103,10 @@ function paneAnexoB(){
             <td class="n" data-okn="${i}">${fx(o.kN,2)}</td><td>${esIng() ? `<button class="btn sm danger" type="button" data-delo="${i}" aria-label="Quitar carga">✕</button>` : ''}</td></tr>`).join('')}
           <tr class="sub"><td colspan="5">Subtotal ③</td><td class="n" id="w3">${fx(R.Wotras,2)}</td><td></td></tr></tbody></table></div>
         ${esIng() ? '<button class="btn sm" type="button" id="addO" style="margin-top:6px">＋ Agregar carga</button>' : ''}
-        <div class="wtot"><span>W = ① + ② + ③</span><span id="wtot">${fx(R.W,2)} kN (${fx(R.W*1000/AnexoB.G,0)} kg)</span></div></div>
+        <div class="wtot"><span>W = ① + ② + ③</span><span id="wtot">${fx(R.W,2)} kN (${fx(R.W*1000/AnexoB.G,0)} kg)</span></div></div>`}
       <div class="card"><div class="ct">B-2.2 Fuerza horizontal equivalente y torsión accidental</div>
         <div class="fg g4">${fIn(B,'dimX','Dimensión en X [m]',{ph:R.dimX ? fx(R.dimX,2)+' (L)' : '—'})}${fIn(B,'dimY','Dimensión en Y [m]',{ph:R.dimY ? fx(R.dimY,2)+' (W)' : '—'})}${fIn(B,'excent','Excentricidad accidental',{ph:'0.05',h:'5 % (A.3.6.7.1)'})}</div>
+        ${esConB() ? dimNivHTML(B, R) : ''}
         <div id="resA" style="margin-top:10px"></div></div>
       <div class="card"><div class="ct">B-2.4 Comparación con el análisis dinámico modal</div>
         <div class="fg g4">${fIn(B,'Tx','Periodo modal Tx [s]',{ph:'del modelo'})}${fIn(B,'Ty','Periodo modal Ty [s]',{ph:'del modelo'})}
@@ -112,6 +138,8 @@ function paneAnexoB(){
     guardarMemoria();
     inp.dataset.re ? paneAnexoB() : pintarResB();
   }));
+  if($('#irCA')) $('#irCA').onclick = () => renderWS('CA');
+  $$('[data-dn]').forEach(inp => inp.oninput = () => { B.dimN = B.dimN || {}; const o = B.dimN[inp.dataset.dn] = B.dimN[inp.dataset.dn] || {}; o[inp.dataset.k] = inp.value; guardarMemoria(); pintarResB(); });
   $$('[data-modo]').forEach(b => b.onclick = () => { B.estructura.modo = b.dataset.modo; guardarMemoria(); paneAnexoB(); });
   if($('#addP')) $('#addP').onclick = () => { B.estructura.perfiles.push({ perfil:'IPE 200', kgm:'', L:'' }); guardarMemoria(); paneAnexoB(); };
   $$('[data-delp]').forEach(b => b.onclick = () => { B.estructura.perfiles.splice(+b.dataset.delp, 1); guardarMemoria(); paneAnexoB(); });
@@ -182,11 +210,52 @@ function pintarResB(){
       r.Vt ? (r.okV ? pill('ok','1.00 — Cumple') : pill('no', fx(r.factor,3))) : '—']));
   if($('#iterB')) $('#iterB').innerHTML = iterTablaHTML(B, R, false);
   set('w1', fx(R.Wcargas,2)); set('w2', fx(R.Wprop,2)); set('w3', fx(R.Wotras,2)); set('wtot', `${fx(R.W,2)} kN (${fx(R.W*1000/AnexoB.G,0)} kg)`);
+  if($('#resA') && R.multi){ $('#resA').innerHTML = !R.ok ? `<div class="note amber">Faltan: ${R.faltan.join(', ')}.</div>` : distHTML(R); return; }
   if($('#resA')) $('#resA').innerHTML = !R.ok ? `<div class="note amber">Faltan: ${R.faltan.join(', ')}.</div>` :
     tabla(['Dirección','T usado [s]','Sa [g]','k','Vs [kN]','Momento torsor [kN·m]'], [
       ['X', fx(R.tx.T,3) + (R.tx.din ? (R.tx.limitado ? ' (Cu·Ta)' : ' (modal)') : ' (Ta)'), fx(R.tx.Sa,4), fx(R.tx.k,2), `<b>${fx(R.tx.Vs,2)}</b>`, `${fx(R.MtX,2)} <span class="hint">= Vs × ${R.e} × ${fx(R.dimY,2)} m</span>`],
       ['Y', fx(R.ty.T,3) + (R.ty.din ? (R.ty.limitado ? ' (Cu·Ta)' : ' (modal)') : ' (Ta)'), fx(R.ty.Sa,4), fx(R.ty.k,2), `<b>${fx(R.ty.Vs,2)}</b>`, `${fx(R.MtY,2)} <span class="hint">= Vs × ${R.e} × ${fx(R.dimX,2)} m</span>`]]) +
     `<div class="hint" style="margin-top:6px">Vs = Sa · W (Ec. A.4.3-1). W = ${fx(R.W,2)} kN. Estructura de un nivel: toda la fuerza va a la cubierta (Cvx = 1). La FHE se aplica en el modelo en cada dirección con su momento torsor.</div>`;
+}
+
+// Varios pisos: cortante en la base y reparto en altura (A.4.3-2) por dirección
+const usoTB = t => t.din ? (t.limitado ? 'Cu·Ta' : 'modal') : 'Ta';
+function distTabla(R, t, dir, imp){
+  const d = t.dist, cab = ['Nivel','hx [m]','Wx [kN]',`Wx·hx^k`,'Cvx',`F${dir.toLowerCase()} [kN]`,'Cortante del piso [kN]','Excentricidad [m]','Momento torsor [kN·m]'];
+  const fil = d.filas.map(f => [esc(f.n), fx(f.z,2), fx(f.W,1), fx(f.whk,1), fx(f.cvx,4), `<b>${fx(f.F,2)}</b>`, fx(f.V,2), fx(R.e * f.brazo,2), fx(f.Mt,2)]);
+  const tot = ['Σ', '', fx(R.W,1), fx(d.sum,1), '1.0000', `<b>${fx(t.Vs,2)}</b>`, '', '', fx(d.filas.reduce((s, f) => s + f.Mt, 0),2)];
+  if(imp) return `<table class="ax-tb"><tr>${cab.map(x => `<th>${x}</th>`).join('')}</tr>${[...fil, tot].map((r, i) => `<tr class="${i === fil.length ? 'tot' : ''}">${r.map((x,j) => `<td class="${j?'c':''}">${x}</td>`).join('')}</tr>`).join('')}</table>`;
+  return `<div class="tw"><table class="t"><thead><tr>${cab.map((x,i) => `<th class="${i?'n':''}">${x}</th>`).join('')}</tr></thead><tbody>
+    ${fil.map(r => `<tr>${r.map((x,i) => `<td class="${i?'n':''}">${x}</td>`).join('')}</tr>`).join('')}
+    <tr class="sub">${tot.map((x,i) => `<td class="${i?'n':''}">${x}</td>`).join('')}</tr></tbody></table></div>`;
+}
+function distHTML(R){
+  return tabla(['Dirección','T usado [s]','Sa [g]','k (A.4.3.2)','Vs = Sa·W [kN]'], [
+      ['X', `${fx(R.tx.T,3)} (${usoTB(R.tx)})`, fx(R.tx.Sa,4), fx(R.tx.k,3), `<b>${fx(R.tx.Vs,2)}</b>`],
+      ['Y', `${fx(R.ty.T,3)} (${usoTB(R.ty)})`, fx(R.ty.Sa,4), fx(R.ty.k,3), `<b>${fx(R.ty.Vs,2)}</b>`]])
+    + `<div class="fhe-g"><div>${svgFuerzasB(R)}</div><div class="hint">Cvx = Wx·hx^k / Σ(Wi·hi^k) (Ec. A.4.3-2) y Fx = Cvx·Vs (Ec. A.4.3-1).
+      k = 1 si T ≤ 0.5 s; 0.75 + 0.5T entre 0.5 y 2.5 s; 2 si T > 2.5 s. El cortante del piso es la suma de las fuerzas de ese nivel hacia arriba.
+      En cada nivel la fuerza se aplica en el modelo en su centro de masa, con el momento torsor Mt = Fx · ${R.e} · dimensión perpendicular (A.3.6.7.1).</div></div>
+    <h4 class="sub">Fuerzas en la dirección X</h4>${distTabla(R, R.tx, 'X')}
+    <h4 class="sub">Fuerzas en la dirección Y</h4>${distTabla(R, R.ty, 'Y')}`;
+}
+// Dibujo en alzado de las fuerzas por nivel (X a la izquierda, Y a la derecha)
+function svgFuerzasB(R, imp){
+  const N = R.niv || []; if(!N.length) return '';
+  const W = 540, H = 70 + 26 * Math.max(N.length, 5) + 100, y0 = 34, yb = H - 34, hmax = N[0].z, Y = z => yb - z / hmax * (yb - y0);
+  const fmax = Math.max(...N.map((_, i) => Math.max(R.tx.dist.filas[i].F, R.ty.dist.filas[i].F))) || 1;
+  // nombres de los niveles una sola vez, a la izquierda
+  let g = N.map(f => `<text x="6" y="${Y(f.z) + 3.5}" font-size="10" fill="#334155">${esc(f.n)}</text><text x="6" y="${Y(f.z) + 15}" font-size="9" fill="#64748b">+${fx(f.z,2)} m</text>`).join('');
+  const col = (cx, t, lbl, c) => { const bw = 60, x1 = cx - bw / 2, x2 = cx + bw / 2;
+    let q = `<text x="${cx - 40}" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="${c}">${lbl}</text>
+      <path d="M${x1 - 12} ${yb} H${x2 + 12}" stroke="#555" stroke-width="1.4"/>${[0, 1, 2, 3, 4].map(k => `<path d="M${x1 - 10 + k * 18} ${yb + 7} l8 -7" stroke="#999"/>`).join('')}
+      <path d="M${x1} ${yb} V${Y(hmax)} M${x2} ${yb} V${Y(hmax)}" stroke="#94a3b8" stroke-width="2"/>`;
+    t.dist.filas.forEach(f => { const y = Y(f.z), L = 14 + f.F / fmax * 70;
+      q += `<path d="M${x1} ${y} H${x2}" stroke="#64748b" stroke-width="2.2"/><path d="M${x1 - L} ${y} H${x1 - 3}" stroke="${c}" stroke-width="2"/><path d="M${x1 - 3} ${y} l-7 -3.5 v7 Z" fill="${c}"/>
+        <text x="${x1 - L}" y="${y - 5}" font-size="10" fill="${c}" font-weight="700">${fx(f.F,1)}</text>`; });
+    return q + `<text x="${cx - 30}" y="${yb + 22}" text-anchor="middle" font-size="10.5" fill="#334155">Vs = ${fx(t.Vs,1)} kN</text>`; };
+  return `<svg viewBox="0 0 ${W} ${H}" class="fhe-svg" role="img" aria-label="Fuerzas sísmicas por nivel"><g font-family="Segoe UI,system-ui,sans-serif">
+    ${g}${col(260, R.tx, 'Dirección X', imp ? '#1f3a60' : '#1a56db')}${col(470, R.ty, 'Dirección Y', imp ? '#7a2e0e' : '#c2410c')}</g></svg>`;
 }
 
 // Gráfica del espectro Sa vs T con To, Tc, TL y los periodos usados
@@ -242,7 +311,18 @@ function anexoBPrintHTML(B, R){
     <figure class="ax-fig">${svgEspectro(R, true)}<figcaption>Espectro elástico de aceleraciones de diseño (Figura A.2.6-1) con los periodos usados.</figcaption></figure>
   </section><section>
     <h3>${L}-2 Fuerza horizontal equivalente</h3>
-    <h4>${L}-2.1 Peso sísmico W</h4>
+    ${R.multi ? `    <h4>${L}-2.1 Peso sísmico W por nivel</h4>
+    <p>El peso sísmico de cada nivel sale del avalúo de cargas por nivel (carga muerta de las zonas, elementos aparte y peso propio de los elementos del modelo). La base no se incluye.</p>
+    ${tb(['Nivel','hx [m]','Muerta de las zonas [kN]','Elementos aparte [kN]','Peso propio del modelo [kN]','Wx [kN]'], R.niv.map(v => [esc(v.n), fx(v.z,2), fx(v.Wd||0,1), fx(v.Wa||0,1), v.Wm ? fx(v.Wm,1) : '—', fx(v.W,1)]), ['W = Σ Wx', fx(R.W,1)])}
+    ${box(`W = ${fx(R.W,2)} kN (${fx(R.W*1000/AnexoB.G,0)} kg)`)}
+    <h4>${L}-2.2 Cortante sísmico en la base (Ec. A.4.3-1: Vs = Sa·g·M = Sa·W)</h4>
+    ${tb(['Dirección','T usado [s]','Criterio','Sa [g]','k','Vs [kN]'], [['X',fx(R.tx.T,3),usoT(R.tx),fx(R.tx.Sa,4),fx(R.tx.k,3),fx(R.tx.Vs,2)],['Y',fx(R.ty.T,3),usoT(R.ty),fx(R.ty.Sa,4),fx(R.ty.k,3),fx(R.ty.Vs,2)]])}
+    <h4>${L}-2.3 Distribución de la fuerza en la altura y torsión accidental</h4>
+    <p>Cvx = Wx·hx^k / Σ(Wi·hi^k) (Ec. A.4.3-2) y Fx = Cvx·Vs (Ec. A.4.3-1), con k = 1 si T ≤ 0.5 s, k = 0.75 + 0.5T si 0.5 s &lt; T ≤ 2.5 s y k = 2 si T &gt; 2.5 s (A.4.3.2). En cada nivel la fuerza se aplica en el centro de masa con el momento torsor Mt = Fx·${fx(R.e,2)}·dimensión de la planta perpendicular a la fuerza (A.3.6.7.1).</p>
+    <p><b>Dirección X</b></p>${distTabla(R, R.tx, 'X', true)}
+    <p><b>Dirección Y</b></p>${distTabla(R, R.ty, 'Y', true)}
+    <figure class="ax-fig">${svgFuerzasB(R, true)}<figcaption>Fuerzas sísmicas por nivel [kN].</figcaption></figure>
+    ${box(`Vs x = ${fx(R.tx.Vs,2)} kN · Vs y = ${fx(R.ty.Vs,2)} kN`)}` : `    <h4>${L}-2.1 Peso sísmico W</h4>
     <p>Cargas por área (Anexo A):</p>
     ${tb(['Ítem','kg/m²','Área [m²]','Peso [kN]'], R.cargas.filter(x => x.on).map(x => [esc(x.n), fx(x.w,2), fx(x.area,2), fx(x.kN,2)]), ['Subtotal', fx(R.Wcargas,2)])}
     <p>Peso propio de la estructura${B.estructura.modo === 'sap' ? ` (obtenido del modelo en ${esc(enSw())}): <b>${fx(R.Wprop,2)} kN</b>.` : ':'}</p>
@@ -255,7 +335,7 @@ function anexoBPrintHTML(B, R){
     <p>Estructura de un nivel: Cvx = 1, por lo que la fuerza sísmica en la cubierta es igual al cortante en la base.</p>
     <h4>${L}-2.3 Torsión accidental (A.3.6.7.1)</h4>
     ${tb(['Fuerza','Vs [kN]','Dimensión perpendicular [m]','Excentricidad','Momento torsor [kN·m]'], [['En X',fx(R.tx.Vs,2),fx(R.dimY,2),fx(R.e,2),fx(R.MtX,2)],['En Y',fx(R.ty.Vs,2),fx(R.dimX,2),fx(R.e,2),fx(R.MtY,2)]])}
-    ${box(`FHE x = ${fx(R.tx.Vs,2)} kN · FHE y = ${fx(R.ty.Vs,2)} kN`)}
+    ${box(`FHE x = ${fx(R.tx.Vs,2)} kN · FHE y = ${fx(R.ty.Vs,2)} kN`)}`}
     ${R.modal.some(r => r.Tdin || r.Vt) ? `<h4>${L}-2.4 Comparación con el análisis dinámico modal</h4>
       ${tb(['Dirección','T modal [s]','Ta [s]','Cu·Ta [s]','Chequeo periodo','Vs FHE [kN]','Vt modal [kN]','Vt/Vs','Factor de ajuste'], R.modal.map(r => [r.dir, r.Tdin ? fx(r.Tdin,3) : '—', fx(r.Ta,3), fx(r.CuTa,3),
         r.okT == null ? '—' : r.okT ? 'T ≤ Cu·Ta, cumple' : 'Se limita a Cu·Ta', fx(r.Vs,2), r.Vt ? fx(r.Vt,2) : '—', r.Vt ? fx(r.rel*100,1)+' %' : '—', r.Vt ? (r.okV ? '1.00' : fx(r.factor,3)) : '—']))}
