@@ -23,7 +23,11 @@ const LOSAS_CA = [   // kN/m² del sistema de losa; placa fácil y metaldeck sal
 const ACABADOS_CA = [   // Tabla B.3.4.1-3
   ['', 'Ninguno', 0], ['ceram12', 'Baldosa cerámica (20 mm) sobre 12 mm de mortero', 0.8], ['ceram25', 'Baldosa cerámica (20 mm) sobre 25 mm de mortero', 1.1],
   ['marmol', 'Mármol y mortero sobre concreto', 1.6], ['terrazzo', 'Terrazzo (40 mm) directo sobre la losa', 0.9], ['madera', 'Madera densa, 25 mm', 0.2],
-  ['vinilo', 'Piso asfáltico o linóleo, 6 mm', 0.05], ['otro', 'Otro (escribir el peso)', 0] ];
+  ['vinilo', 'Piso asfáltico o linóleo, 6 mm', 0.05], ['propia', 'Baldosa propia (tipo y espesor)', null], ['otro', 'Otro (escribir el peso)', 0] ];
+// Baldosa propia (29-dic, pedido de Amo): γ en kN/m³ — POR REVISAR (Tabla B.3.2-1 y fichas); el acabado incluye su mortero de pega
+const BALDOSAS_CA = [ ['ceram', 'Cerámica', 20], ['porc', 'Porcelanato', 23], ['marmol', 'Mármol', 27], ['granito', 'Granito', 26], ['otra', 'Otra (escribir γ)', null] ];
+function acabPropio(X, c){ const b = BALDOSAS_CA.find(x => x[0] === (c.bT || 'ceram')) || BALDOSAS_CA[0];
+  const g = c.bG !== '' && c.bG != null ? nCA(c.bG) : (b[2] || 0); return { g, kN:g * nCA(c.bE ?? 10) / 1000 + nCA(X.gm || 22) * nCA(c.bP ?? 12) / 1000 }; }
 const CIELOS_CA = [   // Tabla B.3.4.1-1 y fabricantes
   ['', 'Ninguno', 0], ['pvc', 'PVC', 0.05], ['drywall', 'Drywall (tablero de yeso 12 mm)', 0.10], ['canal', 'Canales suspendidas de acero', 0.10],
   ['panete', 'Pañete en yeso o concreto', 0.25], ['entram', 'Entramado metálico afinado en yeso', 0.50], ['otro', 'Otro (escribir el peso)', 0] ];
@@ -77,7 +81,7 @@ const idCA = () => Math.random().toString(36).slice(2, 8);
 const nCA = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) ? x : 0; };
 const fCA = (v, d = 2) => (isFinite(v) ? v : 0).toFixed(d);
 function nivelNuevoCA(n, z){
-  return { id:idCA(), n, z, com:{ losa:'colmena', pfT:'1.5', pfAp:'s', wl:2.0, e:'', acab:'ceram12', acabV:'', mort:40, cielo:'pvc', cieloV:'', otras:'' },
+  return { id:idCA(), n, z, com:{ losa:'colmena', pfT:'1.5', pfAp:'s', wl:2.0, e:'', acab:'ceram12', acabV:'', mort:'', cielo:'pvc', cieloV:'', otras:'' },
     zonas:[{ id:idCA(), n:'Zona 1', uso:VIVAS_CA[0][0], L:1.8, A:'', dl:'', cie:true, muros:[], dx:'' }], otros:[] };
 }
 function datosCA(){
@@ -91,7 +95,7 @@ function comunCA(X, c){
   const lo = LOSAS_CA.find(l => l[0] === c.losa) || LOSAS_CA[0];
   const auto = c.losa === 'colmena' ? pesoCOL(c) : c.losa === 'placa' ? pesoPF(c) : c.losa === 'deck' ? pesoMD(c) : null;
   const losa = c.losa === 'maciza' ? G_CONC * nCA(c.e) : auto != null ? (c.wlV !== '' && c.wlV != null ? nCA(c.wlV) : auto) : nCA(c.wl);
-  const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], acab = c.acabV !== '' && c.acabV != null ? nCA(c.acabV) : ac[2];
+  const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], acab = c.acabV !== '' && c.acabV != null ? nCA(c.acabV) : c.acab === 'propia' ? acabPropio(X, c).kN : ac[2];
   const mort = nCA(c.mort) / 1000 * nCA(X.gm || 22);
   const ci = CIELOS_CA.find(a => a[0] === (c.cielo || '')) || CIELOS_CA[0], cielo = c.cieloV !== '' && c.cieloV != null ? nCA(c.cieloV) : ci[2];
   const otras = nCA(c.otras);
@@ -186,8 +190,12 @@ function paneConcretoCA(){
       ${C.auto != null ? inC('wlV', 'Peso de la losa (kN/m²)', { ph:fCA(C.auto), h:c.losa === 'colmena' ? `Ficha Colmena: ${Math.round(C.auto / KGF)} kg/m². Vacío = el de la ficha` : c.losa === 'placa' ? `Manual: ${Math.round(C.auto / KGF)} kg/m² sin vigas. Vacío = el del manual` : `Manual: ${MD[c.hd || 100].kg} kg/m². Vacío = el del manual` }) : ''}
       ${C.auto != null ? inC('luz', 'Luz de la losa (m)', { ph:'3.00', h:c.losa === 'colmena' ? `Entre apoyos de los perfiles; tabla hasta ${(c.pfT || '1.5') === '1.2' ? '3.00' : '4.20'} m` : c.losa === 'placa' ? 'Entre apoyos de los perfiles; máx. 3.80 m' : 'Entre apoyos de la lámina' }) : ''}
       <div class="f"><label>Acabado de piso</label><select data-cac="acab" ${ro}>${opt(ACABADOS_CA, c.acab)}</select></div>
-      ${inC('acabV', 'Peso del acabado (kN/m²)', { ph:fCA(ac[2]), h:'Vacío = el de la Tabla B.3.4.1-3' })}
-      ${inC('mort', 'Mortero de nivelación (mm)', { ph:'40', h:`= ${fCA(C.mort)} kN/m²` })}
+      ${c.acab === 'propia' ? (() => { const P = acabPropio(X, c); return `<div class="f"><label>Tipo de baldosa</label><select data-cac="bT" ${ro}>${opt(BALDOSAS_CA, c.bT || 'ceram')}</select></div>
+        ${inC('bG', 'γ de la baldosa (kN/m³)', { ph:String((BALDOSAS_CA.find(x => x[0] === (c.bT || 'ceram')) || [])[2] ?? ''), h:'Vacío = el de la lista (por revisar)' })}
+        ${inC('bE', 'Espesor de la baldosa (mm)', { ph:'10' })}
+        ${inC('bP', 'Mortero de pega (mm)', { ph:'12', h:`Acabado = ${fCA(P.kN)} kN/m² (baldosa + pega)` })}`; })()
+        : inC('acabV', 'Peso del acabado (kN/m²)', { ph:fCA(ac[2]), h:'Vacío = el de la Tabla B.3.4.1-3 (ya incluye su mortero de pega)' })}
+      ${inC('mort', 'Mortero de nivelación (mm)', { ph:'0', h:`= ${fCA(C.mort)} kN/m². Solo si la torta queda desnivelada; adicional a la pega del acabado` })}
       <div class="f"><label>Cielo raso</label><select data-cac="cielo" ${ro}>${opt(CIELOS_CA, c.cielo)}</select></div>
       ${inC('cieloV', 'Peso del cielo raso (kN/m²)', { ph:fCA(ci[2]), h:'Vacío = el de la tabla' })}
       ${inC('otras', 'Otras muertas (kN/m²)', { ph:'0', h:'Ductos, instalaciones…' })}
@@ -302,7 +310,8 @@ function activarCA(X){
     if(el.tagName === 'SELECT') el.onchange = () => { v.com[k] = el.value;
       if(k === 'losa'){ const l = LOSAS_CA.find(x => x[0] === el.value); if(l && l[2] != null) v.com.wl = l[2]; if(el.value === 'maciza' && !v.com.e) v.com.e = 0.10; v.com.wlV = ''; }
       if(k === 'pfTA'){ v.com.pfT = el.value.slice(0, 3); v.com.pfAp = el.value.slice(3); delete v.com.pfTA; }
-      if(k === 'acab') v.com.acabV = ''; if(k === 'cielo') v.com.cieloV = ''; g(); paneConcretoCA(); };
+      if(k === 'acab'){ v.com.acabV = ''; if(el.value === 'propia'){ v.com.bT = v.com.bT || 'ceram'; if(v.com.bE == null) v.com.bE = 10; if(v.com.bP == null) v.com.bP = 12; } }
+      if(k === 'bT') v.com.bG = ''; if(k === 'cielo') v.com.cieloV = ''; g(); paneConcretoCA(); };
     else ent(el, val => v.com[k] = val); });
   $$('[data-caz]').forEach(el => { const z = v.zonas[+el.dataset.caz], k = el.dataset.k;
     if(el.type === 'checkbox') el.onchange = () => { z[k] = el.checked; g(); paneConcretoCA(); };
