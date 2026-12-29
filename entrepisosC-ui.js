@@ -38,7 +38,7 @@ function calcEP(e){
   } else if(tipo === 'aligerada'){
     const DC = S.m.anexos?.DC || {};
     out.ali = EntrepisosC.aligerada({ h:e.hA, hf:e.hfA, bwS:e.bwS, bwI:e.bwI, s:e.sN, wAl:e.alig === 'arcilla' ? e.wAl : 0, ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt,
-      barI:e.barI, barS:e.barS, barL:e.barL, rec:e.recA, fc:DC.fc || 21, fy:DC.fy || 420, D:Z.D, L:Z.L, Dlosa:C.losa, noEst:e.noEst, sust:e.sust, xi:e.xi });
+      barI:e.barI, barS:e.barS, barL:e.barL, rec:e.recA, ducto:e.ductoA, fc:DC.fc || 21, fy:DC.fy || 420, D:Z.D, L:Z.L, Dlosa:C.losa, noEst:e.noEst, sust:e.sust, xi:e.xi });
     if(out.ali.ok){ out.chk.push(...out.ali.chk); out.av.push(...out.ali.av);
       const wA = C.losa, wG = out.ali.wGeo; if(wG > wA * 1.03) out.av.unshift(`Con esta geometría la losa pesa ${fx(wG, 2)} kN/m² y en el Anexo A está con ${fx(wA, 2)} kN/m²: las cargas se quedan cortas. Use el botón «Usar este peso en el Anexo A».`);
       out.wDif = Math.abs(wG - wA) > 0.005; }
@@ -67,7 +67,7 @@ function crearEPs(X){
   return n;
 }
 const nuevoEP = (v, z, k) => ({ id:'e' + Date.now().toString(36) + k, nom:`EP-${k}`, niv:v.id, zona:z.id, luz:'', dirs:'2', bar:'#4', rec:20, tramo:'extremo', nV:3, apExt:'viga', bA1:true, bA2:true, bB1:true, bB2:true, perf:'C 220×80', t:2, Fy:340, Lv:'', con:'no', dP:'12.7', porValle:1, sepV:305, apunt:'no', N:100, noEst:'dano', sust:25,
-  hA:350, hfA:50, bwS:120, bwI:100, sN:0.80, alig:'caseton', wAl:'', barI:'#4', barS:'#4', barL:'Ø5', recA:20 });
+  hA:350, hfA:60, bwS:120, bwI:100, sN:0.80, alig:'caseton', wAl:'', barI:'#4', barS:'#4', barL:'Ø5', recA:20 });
 
 function paneEntrepisosC(pre = ''){
   const X = datosDC(), CA = datosCA(); X.ent = X.ent || [];
@@ -107,10 +107,10 @@ function svgDeckEP(e, r){
   return `<svg viewBox="0 0 340 255" class="vc-svg" style="max-width:340px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px" role="img" aria-label="Corte y planta del metaldeck con sus viguetas">${g}</svg>`;
 }
 function chkTablaEP(r){
-  const G = { flex:r.tipo === 'aligerada' ? 'Flexión (por nervio)' : 'Flexión', cor:r.tipo === 'aligerada' ? 'Cortante del nervio' : 'Cortante', esp:'Espesor', los:'Loseta', geo:'Requisitos de la losa nervada (C.8.13)', losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
+  const G = { flex:r.tipo === 'aligerada' ? 'Flexión (por nervio)' : 'Flexión', cor:r.tipo === 'aligerada' ? 'Cortante del nervio' : 'Cortante', esp:'Espesor', los:'Loseta', rio:'Riostras (viguetas transversales de repartición)', geo:'Requisitos de la losa nervada (C.8.13)', losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
   const f = (x, v) => x.fmt === 4 ? fx(v, 4) : x.u === 'm' ? fx(v, 2) : x.u === 'kgf/m²' ? fx(v, 0) : fx(v, x.fmt ?? 2);
   let h = '', gAnt = null;
-  const ord = { losa:0, flex:0, vig:1, cor:1, los:1.5, con:2, geo:2, esp:2.5, def:3 };
+  const ord = { losa:0, flex:0, vig:1, cor:1, los:1.5, rio:1.7, con:2, geo:2, esp:2.5, def:3 };
   for(const x of [...r.chk].sort((a, b) => (ord[a.g] ?? 9) - (ord[b.g] ?? 9))){
     if(x.g !== gAnt){ h += `<tr><td colspan="5" style="font-weight:600;color:#475569;background:#f8fafc">${G[x.g] || ''}</td></tr>`; gAnt = x.g; }
     if(x.falta){ h += `<tr><td colspan="5"><span class="pill pend">!</span> ${esc(x.t)}</td></tr>`; continue; }
@@ -291,10 +291,11 @@ function aligeradaEdHTML(e, r, ro){
   const tr = e.tramo || 'extremo';
   let h = `<div class="ep-two"><div>
     <h4 class="sub"><span class="ep-n">1</span>Geometría (losa nervada en una dirección, C.8.13)</h4>
-    <div class="fg g4"><div class="f"><label>Altura total h (mm)</label>${inp('hA', '350')}</div><div class="f"><label>Loseta (mm)</label>${inp('hfA', '50')}</div>
+    <div class="fg g4"><div class="f"><label>Altura total h (mm)</label>${inp('hA', '350')}</div><div class="f"><label>Loseta (mm)</label>${inp('hfA', '60')}</div>
       <div class="f"><label>Nervio arriba (mm)</label>${inp('bwS', '120')}</div><div class="f"><label>Nervio abajo (mm)</label>${inp('bwI', '100')}</div>
       <div class="f"><label>Separación entre ejes (m)</label>${inp('sN', '0.80')}</div><div class="f"><label>Aligeramiento</label>${sel('alig', ALIG_EP, 'caseton')}</div>
       ${e.alig === 'arcilla' ? `<div class="f"><label>Peso del bloque (kN/m²)</label>${inp('wAl', '0.60')}<div class="hint">Por m² de losa (ficha del bloque)</div></div>` : ''}
+      <div class="f"><label>Ducto en la loseta (mm)</label>${inp('ductoA', 'ninguno')}<div class="hint">Altura del ducto o tubería embebida (C.8.13.7)</div></div>
       <div class="f"><label>Recubrimiento (mm)</label>${inp('recA', '20')}<div class="hint">Libre hasta el fleje</div></div></div>
     ${A?.ok ? `<div class="hint" style="margin-top:4px">Peso con esta geometría: <b>${fx(A.wGeo, 2)} kN/m²</b> · en el Anexo A: ${fx(r.C.losa, 2)} kN/m²${r.wDif && esIng() ? ' <button type="button" class="btn sm" id="epPesoA">Usar este peso en el Anexo A</button>' : ''}</div>` : ''}
     <h4 class="sub" style="margin-top:12px"><span class="ep-n">2</span>Luz y apoyos de los nervios</h4>
@@ -322,7 +323,7 @@ function aligeradaEdHTML(e, r, ro){
 // 💡: cada opción se recalcula con las mismas cargas (el peso nuevo de la losa se suma o resta a D)
 function sugAligEP(e, r, malos){
   const A = r.ali, ops = [], DC = S.m.anexos?.DC || {};
-  const base = { h:e.hA, hf:e.hfA, bwS:e.bwS, bwI:e.bwI, s:e.sN, wAl:e.alig === 'arcilla' ? e.wAl : 0, ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt, barI:e.barI, barS:e.barS, barL:e.barL, rec:e.recA,
+  const base = { h:e.hA, hf:e.hfA, bwS:e.bwS, bwI:e.bwI, s:e.sN, wAl:e.alig === 'arcilla' ? e.wAl : 0, ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt, barI:e.barI, barS:e.barS, barL:e.barL, rec:e.recA, ducto:e.ductoA,
     fc:DC.fc || 21, fy:DC.fy || 420, L:r.Z.L, noEst:e.noEst, sust:e.sust, xi:e.xi };
   const prueba = (patch, txt) => { const o = { ...base }; for(const [k, v] of Object.entries(patch)) o[{ hA:'h', hfA:'hf', sN:'s' }[k] || k] = v;
     const t0 = EntrepisosC.aligerada({ ...o, D:0, L:0 }), wG = t0.ok ? t0.wGeo : A.wGeo, R = EntrepisosC.aligerada({ ...o, D:r.Z.D - A.wGeo + wG, Dlosa:wG });
@@ -333,7 +334,8 @@ function sugAligEP(e, r, malos){
   const h0 = nCA(e.hA) || 350; for(const dh of [50, 100]) prueba({ hA:h0 + dh }, `Subir h a ${h0 + dh} mm`);
   if(malos.some(x => x.g === 'cor')){ const b0 = nCA(e.bwS) || 120, b1 = nCA(e.bwI) || 100; for(const db of [30, 50]) prueba({ bwS:b0 + db, bwI:b1 + db }, `Nervio de ${b0 + db}/${b1 + db} mm`);
     if(A.xMac > 0) ops.push({ t:`O macizar los nervios en ${fx(Math.ceil(A.xMac * 20) / 20, 2)} m desde la cara del apoyo (quitar el aligeramiento allí)` }); }
-  const s0 = nCA(e.sN) || 0.8; if(malos.some(x => x.g !== 'geo')) prueba({ sN:+(s0 - 0.1).toFixed(2) }, `Acercar los nervios a ${fx(s0 - 0.1, 2)} m`);
+  const lo = malos.find(x => /^Loseta ≥/.test(x.t)); if(lo){ const hn = Math.ceil(lo.dem / 5) * 5; prueba({ hfA:hn }, `Loseta de ${hn} mm`); }
+  const s0 = nCA(e.sN) || 0.8; if(malos.some(x => x.g !== 'geo' || /Separación|Loseta/.test(x.t))) prueba({ sN:+(s0 - 0.1).toFixed(2) }, `Acercar los nervios a ${fx(s0 - 0.1, 2)} m`);
   ops.sort((a, b) => (b.todo - a.todo) || (a.r ?? 9) - (b.r ?? 9));
   const cum = ops.filter(o => o.todo); if(cum.length) cum[0].mejor = true;
   return { tit:malos[0].t.toLowerCase(), por:malos.map(x => esc(x.t)).join('<br>'), ops };
