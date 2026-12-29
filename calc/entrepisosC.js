@@ -145,6 +145,100 @@ function proponerVig(o){
   return ops.sort((a, b) => a.kg - b.kg)[0] || null;
 }
 
-const api = { PERF_C, ESP_C, espDe, cajon, vigueta, proponerVig, perfC };
+
+// ═══ Losa maciza (29-dic) ═══
+// Tablas C.13.9-1 a C.13.9-4 (método de los coeficientes) de la hoja «-Tab Losa» de Amo, con 4 correcciones de digitación:
+// viva + m 1.00 casos 7 y 8 (0.32 → 0.032; «,0,028» → 0.028), negativo m 0.75 caso 9 (0.78 → 0.078), cortante m 0.65 caso 8 qb (0.36 → 0.26).
+// Cada fila: [m = la/lb, [Ca casos 1–9], [Cb casos 1–9]] (vacío = no aplica); neg = C.13.9-1, D = C.13.9-2, L = C.13.9-3, V = C.13.9-4 (qa, qb).
+const TAB139 = JSON.parse('{"neg":[[1.0,[,0.045,,0.05,0.075,0.071,,0.033,0.061],[,0.045,0.076,0.05,,,0.071,0.061,0.033]],[0.95,[,0.05,,0.055,0.079,0.075,,0.038,0.065],[,0.041,0.072,0.045,,,0.067,0.056,0.029]],[0.9,[,0.055,,0.06,0.08,0.079,,0.043,0.068],[,0.037,0.07,0.04,,,0.062,0.052,0.025]],[0.85,[,0.06,,0.066,0.082,0.083,,0.049,0.072],[,0.031,0.065,0.034,,,0.057,0.046,0.021]],[0.8,[,0.065,,0.071,0.083,0.086,,0.055,0.075],[,0.027,0.061,0.029,,,0.051,0.041,0.017]],[0.75,[,0.069,,0.076,0.085,0.088,,0.061,0.078],[,0.022,0.056,0.024,,,0.044,0.036,0.014]],[0.7,[,0.074,,0.081,0.086,0.091,,0.068,0.081],[,0.017,0.05,0.019,,,0.038,0.029,0.011]],[0.65,[,0.077,,0.085,0.087,0.093,,0.074,0.083],[,0.014,0.043,0.015,,,0.031,0.024,0.008]],[0.6,[,0.081,,0.089,0.088,0.095,,0.08,0.085],[,0.01,0.035,0.011,,,0.024,0.018,0.006]],[0.55,[,0.084,,0.092,0.089,0.096,,0.085,0.086],[,0.007,0.028,0.008,,,0.019,0.014,0.005]],[0.5,[,0.086,,0.094,0.09,0.097,,0.089,0.088],[,0.006,0.022,0.006,,,0.014,0.01,0.003]]],"D":[[1.0,[0.036,0.018,0.018,0.027,0.027,0.033,0.027,0.02,0.023],[0.036,0.018,0.027,0.027,0.018,0.027,0.033,0.023,0.02]],[0.95,[0.04,0.02,0.021,0.03,0.028,0.036,0.031,0.022,0.024],[0.033,0.016,0.025,0.024,0.015,0.024,0.031,0.021,0.017]],[0.9,[0.045,0.022,0.025,0.033,0.029,0.039,0.035,0.025,0.026],[0.029,0.014,0.024,0.022,0.013,0.021,0.028,0.019,0.015]],[0.85,[0.05,0.024,0.029,0.036,0.031,0.042,0.04,0.029,0.028],[0.026,0.012,0.022,0.019,0.011,0.017,0.025,0.017,0.013]],[0.8,[0.056,0.026,0.034,0.039,0.032,0.045,0.045,0.032,0.029],[0.023,0.011,0.02,0.016,0.009,0.015,0.022,0.015,0.01]],[0.75,[0.061,0.028,0.04,0.043,0.033,0.048,0.051,0.036,0.031],[0.019,0.009,0.018,0.013,0.007,0.012,0.02,0.013,0.007]],[0.7,[0.068,0.03,0.046,0.046,0.035,0.051,0.058,0.04,0.033],[0.016,0.007,0.016,0.011,0.005,0.009,0.017,0.011,0.006]],[0.65,[0.074,0.032,0.054,0.05,0.036,0.054,0.065,0.044,0.034],[0.013,0.006,0.014,0.009,0.004,0.007,0.014,0.009,0.005]],[0.6,[0.081,0.034,0.062,0.053,0.037,0.056,0.073,0.048,0.036],[0.01,0.004,0.011,0.007,0.003,0.006,0.012,0.007,0.004]],[0.55,[0.088,0.035,0.071,0.056,0.038,0.058,0.081,0.052,0.037],[0.008,0.003,0.009,0.005,0.002,0.004,0.009,0.005,0.003]],[0.5,[0.095,0.037,0.08,0.059,0.039,0.061,0.089,0.056,0.038],[0.006,0.002,0.007,0.004,0.001,0.003,0.007,0.004,0.002]]],"L":[[1.0,[0.036,0.027,0.027,0.032,0.032,0.035,0.032,0.028,0.03],[0.036,0.027,0.032,0.032,0.027,0.032,0.035,0.03,0.028]],[0.95,[0.04,0.03,0.031,0.035,0.034,0.038,0.036,0.031,0.032],[0.033,0.025,0.029,0.029,0.024,0.029,0.032,0.027,0.025]],[0.9,[0.045,0.034,0.035,0.039,0.037,0.042,0.04,0.035,0.036],[0.029,0.022,0.027,0.026,0.021,0.025,0.029,0.024,0.022]],[0.85,[0.05,0.037,0.04,0.043,0.041,0.046,0.045,0.04,0.039],[0.026,0.019,0.024,0.023,0.019,0.022,0.026,0.022,0.02]],[0.8,[0.056,0.041,0.045,0.048,0.044,0.051,0.051,0.044,0.042],[0.023,0.017,0.022,0.02,0.016,0.019,0.023,0.019,0.017]],[0.75,[0.061,0.045,0.051,0.052,0.047,0.055,0.056,0.049,0.046],[0.019,0.014,0.019,0.016,0.013,0.016,0.02,0.016,0.013]],[0.7,[0.068,0.049,0.057,0.057,0.051,0.06,0.063,0.054,0.05],[0.016,0.012,0.016,0.014,0.011,0.013,0.017,0.014,0.011]],[0.65,[0.074,0.053,0.064,0.062,0.055,0.064,0.07,0.059,0.054],[0.013,0.01,0.014,0.011,0.009,0.01,0.014,0.011,0.009]],[0.6,[0.081,0.058,0.071,0.067,0.059,0.068,0.077,0.065,0.059],[0.01,0.007,0.011,0.009,0.007,0.008,0.011,0.009,0.007]],[0.55,[0.088,0.062,0.08,0.072,0.063,0.073,0.085,0.07,0.063],[0.008,0.006,0.009,0.007,0.005,0.006,0.009,0.007,0.006]],[0.5,[0.095,0.066,0.088,0.077,0.067,0.078,0.092,0.076,0.067],[0.006,0.004,0.007,0.005,0.004,0.005,0.007,0.005,0.004]]],"V":[[1.0,[0.5,0.5,0.17,0.5,0.83,0.71,0.29,0.33,0.67],[0.5,0.5,0.83,0.5,0.17,0.29,0.71,0.67,0.33]],[0.95,[0.55,0.55,0.2,0.55,0.86,0.75,0.33,0.38,0.71],[0.45,0.45,0.8,0.45,0.14,0.25,0.67,0.62,0.29]],[0.9,[0.6,0.6,0.23,0.6,0.88,0.79,0.38,0.43,0.75],[0.4,0.4,0.77,0.4,0.12,0.21,0.62,0.57,0.25]],[0.85,[0.66,0.66,0.28,0.66,0.9,0.83,0.43,0.49,0.79],[0.34,0.34,0.72,0.34,0.1,0.17,0.57,0.51,0.21]],[0.8,[0.71,0.71,0.33,0.71,0.92,0.86,0.49,0.55,0.83],[0.29,0.29,0.67,0.29,0.08,0.14,0.51,0.45,0.17]],[0.75,[0.76,0.76,0.39,0.76,0.94,0.88,0.56,0.61,0.86],[0.24,0.24,0.61,0.24,0.06,0.12,0.44,0.39,0.14]],[0.7,[0.81,0.81,0.45,0.81,0.95,0.91,0.62,0.68,0.89],[0.19,0.19,0.55,0.19,0.05,0.09,0.38,0.32,0.11]],[0.65,[0.85,0.85,0.53,0.85,0.96,0.93,0.69,0.74,0.92],[0.15,0.15,0.47,0.15,0.04,0.07,0.31,0.26,0.08]],[0.6,[0.89,0.89,0.61,0.89,0.97,0.95,0.76,0.8,0.94],[0.11,0.11,0.39,0.11,0.03,0.05,0.24,0.2,0.06]],[0.55,[0.92,0.92,0.69,0.92,0.98,0.96,0.81,0.85,0.95],[0.08,0.08,0.31,0.08,0.02,0.04,0.19,0.15,0.05]],[0.5,[0.94,0.94,0.76,0.94,0.99,0.97,0.86,0.89,0.97],[0.06,0.06,0.24,0.06,0.01,0.03,0.14,0.11,0.03]]]}'.replace(/,(?=[,\]])/g, ',null').replace(/\[,/g, '[null,'));
+// Caso según los bordes continuos: nl = bordes largos continuos (limitan la luz corta la), ns = bordes cortos continuos
+const CASO139 = { '0,0':1, '2,2':2, '0,2':3, '1,1':4, '2,0':5, '1,0':6, '0,1':7, '1,2':8, '2,1':9 };
+function coef139(tab, m, caso, lado){   // interpola entre filas de m (1.00 … 0.50 cada 0.05)
+  const T = TAB139[tab], i = caso - 1, k = lado === 'a' ? 1 : 2, mm = Math.max(0.5, Math.min(1, m));
+  for(let j = 0; j < T.length - 1; j++){ const [m1, , ] = T[j], m2 = T[j + 1][0];
+    if(mm <= m1 + 1e-9 && mm >= m2 - 1e-9){ const v1 = T[j][k][i], v2 = T[j + 1][k][i]; if(v1 == null || v2 == null) return null; return v1 + (v2 - v1) * (m1 - mm) / (m1 - m2); } }
+  return T[T.length - 1][k][i];
+}
+const BAR_L = { '#3':[9.5, 71], '#4':[12.7, 129], '#5':[15.9, 199], '#6':[19.1, 284] };
+// Acero por metro: As para Mu [kN·m/m], d [mm]; φ 0.90 (se revisa εt ≥ 0.005 para usar 0.90)
+function asLosa(Mu, d, fc, fy){
+  const b = 1000, R = Mu * 1e6 / (0.9 * b * d * d), k = 1 - 2 * R / (0.85 * fc);
+  if(k < 0) return { As:Infinity, et:0 };
+  const As = 0.85 * fc * b * d / fy * (1 - Math.sqrt(k)), a = As * fy / (0.85 * fc * b), c = a / beta1L(fc);
+  return { As, et:0.003 * (d - c) / c };
+}
+const beta1L = fc => fc <= 28 ? 0.85 : Math.max(0.65, 0.85 - 0.05 * (fc - 28) / 7);
+// Separación para As con la barra escogida, bajada a múltiplo de 25 mm y ≤ smáx
+function sepLosa(As, bar, smax){ const Ab = BAR_L[bar][1], s = Math.floor(Math.min(smax, Ab * 1000 / Math.max(As, 1e-9)) / 25) * 25; return { s, As:Ab * 1000 / Math.max(s, 1) }; }
+
+// o = { h [m], rec [mm, 20], bar, fc, fy, D, L [kN/m²], dirs '1'|'2',
+//   1 dirección: ln [m luz libre], tramo simple|extremo|interior|voladizo, nV 2|3 (vanos), apExt libre|viga|columna;
+//   2 direcciones: la, lb [m luces libres], bA1, bA2 (bordes largos, limitan la luz corta), bB1, bB2 (bordes cortos): true = continuo }
+function maciza(o){
+  const h = n0(o.h) * 1000, rec = n0(o.rec) || 20, bar = BAR_L[o.bar] ? o.bar : '#4', db = BAR_L[bar][0], fc = n0(o.fc) || 21, fy = n0(o.fy) || 420;
+  const D = n0(o.D), L = n0(o.L), wu = Math.max(1.2 * D + 1.6 * L, 1.4 * D), wD = wu === 1.4 * D ? 1.4 * D : 1.2 * D, wL = wu === 1.4 * D ? 0 : 1.6 * L;
+  if(!(h > 0)) return { ok:false, err:'Falta el espesor de la losa (Anexo A, «lo común del piso»).' };
+  const Asmin = 0.0018 * 1000 * h, chk = [], pasos = [], av = [], pos = [];
+  const add = (g, t, dem, cap, u, ref, x = {}) => chk.push({ g, t, dem, cap, u, ref, ratio:cap > 0 ? dem / cap : 99, ...x });
+  const fyF = 0.4 + fy / 700;
+  pasos.push(['Cargas', `D = ${D.toFixed(2)} kN/m² (con la losa) · L = ${L.toFixed(2)} kN/m² · wu = máx(1.2D + 1.6L; 1.4D) = ${wu.toFixed(2)} kN/m²`]);
+  // diseña una posición: Mu [kN·m/m], d, smáx → barra y separación
+  const pon = (nom, Mu, d, smax, ref) => { const r = asLosa(Mu, d, fc, fy), req = Math.max(r.As, Asmin), sp = sepLosa(req, bar, smax);
+    pos.push({ nom, Mu, d, As:r.As, req, s:sp.s, AsP:sp.As, et:r.et, ref, rige:r.As >= Asmin ? 'flexión' : '0.0018·b·h' });
+    if(!isFinite(r.As)) add('flex', `${nom}: la sección no alcanza`, Mu, 0, 'kN·m/m', ref); else if(r.As > Asmin) add('flex', `${nom}: εt ≥ 0.005 (φ = 0.90)`, 0.005, r.et, '', 'C.10.3.4', { fmt:4 });
+    if(sp.s < 75) add('flex', `${nom}: separación ${sp.s} mm con barra ${bar}`, 75, sp.s, 'mm', 'práctica constructiva', { fmt:0 }); };
+  if(o.dirs !== '2'){
+    const ln = n0(o.ln), tr = o.tramo || 'simple', d = h - rec - db / 2;
+    if(!(ln > 0)) return { ok:false, err:'Escriba la luz libre de la losa.' };
+    const w = wu, l2 = w * ln * ln, mas3 = (+o.nV || 2) > 2, ext = o.apExt || 'libre';
+    let Mp, Mi, Me, V, hmin, nCont;
+    if(tr === 'simple'){ Mp = l2 / 8; Mi = 0; Me = 0; V = w * ln / 2; hmin = ln * 1000 / 20; nCont = 'simplemente apoyada (wl²/8)'; }
+    else if(tr === 'voladizo'){ Mp = 0; Mi = l2 / 2; Me = 0; V = w * ln; hmin = ln * 1000 / 10; nCont = 'voladizo (wl²/2)'; }
+    else if(tr === 'extremo'){ Mp = l2 / (ext === 'libre' ? 11 : 14); Mi = ln <= 3 ? l2 / 12 : l2 / (mas3 ? 10 : 9); Me = ext === 'libre' ? 0 : l2 / (ext === 'viga' ? 24 : 16); V = 1.15 * w * ln / 2; hmin = ln * 1000 / 24;
+      nCont = `vano extremo, ${mas3 ? 'más de dos' : 'dos'} vanos (C.8.3.3): M+ wl²/${ext === 'libre' ? 11 : 14}, M− interior ${ln <= 3 ? 'wl²/12 (luces ≤ 3 m)' : 'wl²/' + (mas3 ? 10 : 9)}${ext === 'libre' ? '' : ', M− exterior wl²/' + (ext === 'viga' ? 24 : 16)}`; }
+    else { Mp = l2 / 16; Mi = ln <= 3 ? l2 / 12 : l2 / 11; Me = 0; V = w * ln / 2; hmin = ln * 1000 / 28; nCont = `vano interior (C.8.3.3): M+ wl²/16, M− ${ln <= 3 ? 'wl²/12' : 'wl²/11'}`; }
+    hmin *= fyF;
+    pasos.push(['Momentos (franja de 1 m)', `${nCont} · ln = ${ln.toFixed(2)} m`]);
+    const smax = Math.min(3 * h, 450);
+    if(Mp > 0) pon('Acero inferior (M+)', Mp, d, smax, 'C.8.3.3');
+    if(Mi > 0) pon(tr === 'voladizo' ? 'Acero superior en el apoyo' : 'Acero superior en el apoyo interior (M−)', Mi, d, smax, 'C.8.3.3');
+    if(Me > 0) pon('Acero superior en el apoyo exterior (M−)', Me, d, smax, 'C.8.3.3');
+    const sT = sepLosa(Asmin, bar, Math.min(5 * h, 450));
+    pos.push({ nom:'Acero de repartición y temperatura (perpendicular)', Mu:0, d, As:0, req:Asmin, s:sT.s, AsP:sT.As, rige:'0.0018·b·h (C.7.12)' });
+    const Vc = 0.75 * 0.17 * Math.sqrt(fc) * 1000 * d / 1000;
+    add('cor', `Cortante (franja de 1 m${tr === 'extremo' ? ', 1.15wl/2 en el primer apoyo interior' : ''})`, V, Vc, 'kN/m', 'C.11.2.1');
+    add('esp', 'Espesor mínimo sin calcular deflexiones', hmin, h, 'mm', `Tabla C.9.5(a) · l/${tr === 'simple' ? 20 : tr === 'voladizo' ? 10 : tr === 'extremo' ? 24 : 28}${fy !== 420 ? ' × (0.4 + fy/700)' : ''}`, { fmt:0 });
+    return { ok:true, dirs:'1', h, d, wu, pos, chk, pasos, av, ratio:Math.max(...chk.map(c => c.ratio)), Asmin };
+  }
+  // ── Dos direcciones: método de los coeficientes (C.13.9) ──
+  let la = n0(o.la), lb = n0(o.lb), cA1 = !!o.bA1, cA2 = !!o.bA2, cB1 = !!o.bB1, cB2 = !!o.bB2;
+  if(!(la > 0 && lb > 0)) return { ok:false, err:'Escriba las dos luces libres del tablero.' };
+  if(la > lb){ [la, lb] = [lb, la]; [cA1, cA2, cB1, cB2] = [cB1, cB2, cA1, cA2]; av.push('Se tomó la como la luz corta.'); }
+  const m = la / lb, nl = +cA1 + +cA2, ns = +cB1 + +cB2, caso = CASO139[nl + ',' + ns];
+  if(m < 0.5) av.push(`m = la/lb = ${m.toFixed(2)} < 0.5: la losa trabaja en una dirección; se diseña como losa en una dirección según la luz corta.`);
+  const da = h - rec - db / 2, dbb = da - db;
+  const Can = coef139('neg', m, caso, 'a'), Cbn = coef139('neg', m, caso, 'b');
+  const CaD = coef139('D', m, caso, 'a'), CbD = coef139('D', m, caso, 'b'), CaL = coef139('L', m, caso, 'a'), CbL = coef139('L', m, caso, 'b');
+  const qa = coef139('V', m, caso, 'a'), qb = coef139('V', m, caso, 'b');
+  const MaP = (CaD * wD + CaL * wL) * la * la, MbP = (CbD * wD + CbL * wL) * lb * lb;
+  pasos.push(['Tablero', `la = ${la.toFixed(2)} m (corta), lb = ${lb.toFixed(2)} m, m = ${m.toFixed(3)} · bordes continuos: ${nl} largo(s), ${ns} corto(s) → caso ${caso} (Tablas C.13.9)`]);
+  pasos.push(['Coeficientes', `negativo Ca ${Can == null ? '—' : Can.toFixed(4)}, Cb ${Cbn == null ? '—' : Cbn.toFixed(4)} · muerta Ca ${CaD.toFixed(4)}, Cb ${CbD.toFixed(4)} · viva Ca ${CaL.toFixed(4)}, Cb ${CbL.toFixed(4)} · cortante qa ${qa.toFixed(2)}, qb ${qb.toFixed(2)}`]);
+  pasos.push(['Momentos', `Ma+ = (Ca,D·${wD.toFixed(2)} + Ca,L·${wL.toFixed(2)})·la² = ${MaP.toFixed(2)} · Mb+ = ${MbP.toFixed(2)} kN·m/m${Can != null ? ` · Ma− = Ca·wu·la² = ${(Can * wu * la * la).toFixed(2)}` : ''}${Cbn != null ? ` · Mb− = ${(Cbn * wu * lb * lb).toFixed(2)}` : ''} · en bordes discontinuos M− = M+/3`]);
+  const smax = Math.min(2 * h, 450);
+  pon('Dirección corta (la), acero inferior', MaP, da, smax, 'C.13.9-2/3');
+  pon('Dirección larga (lb), acero inferior', MbP, dbb, smax, 'C.13.9-2/3');
+  if(Can != null) pon('Bordes largos continuos, acero superior (dirección la)', Can * wu * la * la, da, smax, 'C.13.9-1');
+  if(nl < 2) pon('Bordes largos discontinuos, acero superior (M+/3)', MaP / 3, da, smax, 'C.13.9');
+  if(Cbn != null) pon('Bordes cortos continuos, acero superior (dirección lb)', Cbn * wu * lb * lb, dbb, smax, 'C.13.9-1');
+  if(ns < 2) pon('Bordes cortos discontinuos, acero superior (M+/3)', MbP / 3, dbb, smax, 'C.13.9');
+  const Va = qa * wu * la / 2, Vb = qb * wu * lb / 2, Vc = d => 0.75 * 0.17 * Math.sqrt(fc) * d;
+  add('cor', 'Cortante en los bordes largos (qa·wu·la/2)', Va, Vc(da), 'kN/m', 'C.13.9-4 · C.11.2.1');
+  add('cor', 'Cortante en los bordes cortos (qb·wu·lb/2)', Vb, Vc(dbb), 'kN/m', 'C.13.9-4 · C.11.2.1');
+  const beta = lb / la, hmin = Math.max(90, lb * 1000 * (0.8 + fy / 1400) / (36 + 9 * beta));
+  add('esp', 'Espesor mínimo sin calcular deflexiones (con vigas en los bordes)', hmin, h, 'mm', 'C.9.5.3.3 (c) · ln(0.8 + fy/1400)/(36 + 9β)', { fmt:0 });
+  return { ok:true, dirs:'2', h, d:da, da, db:dbb, la, lb, m, caso, nl, ns, wu, wD, wL, qa, qb, Va, Vb, pos, chk, pasos, av, ratio:Math.max(...chk.map(c => c.ratio)), Asmin };
+}
+
+const api = { PERF_C, ESP_C, espDe, maciza, coef139, TAB139, CASO139, BAR_L, cajon, vigueta, proponerVig, perfC };
 if(typeof module !== 'undefined') module.exports = api; else root.EntrepisosC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

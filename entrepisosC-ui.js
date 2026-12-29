@@ -30,6 +30,11 @@ function calcEP(e){
       out.av.push(...(lc.av || []).filter(a => !/Apuntalar|vibraciones/.test(a) || tipo !== 'deck'));
     }
     out.luz = luz;
+  } else if(tipo === 'maciza'){
+    const DC = S.m.anexos?.DC || {};
+    out.mac = EntrepisosC.maciza({ h:c.e, rec:e.rec || 20, bar:e.bar || '#4', fc:DC.fc || 21, fy:DC.fy || 420, D:Z.D, L:Z.L, dirs:e.dirs || '2',
+      ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt, la:e.la, lb:e.lb, bA1:e.bA1, bA2:e.bA2, bB1:e.bB1, bB2:e.bB2 });
+    if(out.mac.ok){ out.chk.push(...out.mac.chk); out.av.push(...out.mac.av); } else out.chk.push({ g:'flex', t:out.mac.err, falta:true });
   } else out.pend = true;
   if(tipo === 'deck'){
     const o = { perf:e.perf, t:e.t, Fy:e.Fy, L:e.Lv, s:luz, D:Z.D, Dlosa:C.losa, L_:Z.L, h:c.hd || 100, hr:51, fc:S.m.anexos?.DC?.fc || 21,
@@ -53,7 +58,7 @@ function crearEPs(X){
     X.ent.push(nuevoEP(v, z, ++k)); n++; }
   return n;
 }
-const nuevoEP = (v, z, k) => ({ id:'e' + Date.now().toString(36) + k, nom:`EP-${k}`, niv:v.id, zona:z.id, luz:'', perf:'C 220×80', t:2, Fy:340, Lv:'', con:'no', dP:'12.7', porValle:1, sepV:305, apunt:'no', N:100, noEst:'dano', sust:25 });
+const nuevoEP = (v, z, k) => ({ id:'e' + Date.now().toString(36) + k, nom:`EP-${k}`, niv:v.id, zona:z.id, luz:'', dirs:'2', bar:'#4', rec:20, tramo:'extremo', nV:3, apExt:'viga', bA1:true, bA2:true, bB1:true, bB2:true, perf:'C 220×80', t:2, Fy:340, Lv:'', con:'no', dP:'12.7', porValle:1, sepV:305, apunt:'no', N:100, noEst:'dano', sust:25 });
 
 function paneEntrepisosC(pre = ''){
   const X = datosDC(), CA = datosCA(); X.ent = X.ent || [];
@@ -71,7 +76,7 @@ function listaEP(X, CA){
   const orden = [...X.ent].sort((a, b) => CA.niv.findIndex(v => v.id === a.niv) - CA.niv.findIndex(v => v.id === b.niv));
   for(const e of orden){ const { v, z } = zonaDeEP(e);
     if(e.niv !== nivAnt){ h += `<div class="hint" style="margin:8px 0 4px;text-transform:uppercase;font-size:11px">${esc(v?.n || 'Sin nivel')}</div>`; nivAnt = e.niv; }
-    h += `<button type="button" class="d-el ${e.id === selEP ? 'on' : ''}" data-selep="${e.id}"><span><b>${esc(e.nom)}</b> ${esc(TIPO_EP[v?.com?.losa] || '—')}<small>${esc(z?.n || 'zona borrada')}${v?.com?.losa === 'deck' && nCA(e.Lv) ? ` · viguetas ${fx(nCA(e.Lv), 2)} m` : ''}</small></span>${pillRes(e.res)}</button>`; }
+    h += `<button type="button" class="d-el ${e.id === selEP ? 'on' : ''}" data-selep="${e.id}"><span><b>${esc(e.nom)}</b> ${esc(TIPO_EP[v?.com?.losa] || '—')}<small>${esc(z?.n || 'zona borrada')}${v?.com?.losa === 'deck' && nCA(e.Lv) ? ` · viguetas ${fx(nCA(e.Lv), 2)} m` : ''}${v?.com?.losa === 'maciza' ? ` · ${(e.dirs || '2') === '2' ? '2 direcciones' : '1 dirección'}` : ''}</small></span>${pillRes(e.res)}</button>`; }
   return h;
 }
 function svgDeckEP(e, r){
@@ -93,10 +98,10 @@ function svgDeckEP(e, r){
   return `<svg viewBox="0 0 340 255" class="vc-svg" style="max-width:340px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px" role="img" aria-label="Corte y planta del metaldeck con sus viguetas">${g}</svg>`;
 }
 function chkTablaEP(r){
-  const G = { losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
-  const f = (x, v) => x.u === 'm' ? fx(v, 2) : x.u === 'kgf/m²' ? fx(v, 0) : fx(v, x.fmt ?? 2);
+  const G = { flex:'Flexión', cor:'Cortante', esp:'Espesor', losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
+  const f = (x, v) => x.fmt === 4 ? fx(v, 4) : x.u === 'm' ? fx(v, 2) : x.u === 'kgf/m²' ? fx(v, 0) : fx(v, x.fmt ?? 2);
   let h = '', gAnt = null;
-  const ord = { losa:0, vig:1, con:2, def:3 };
+  const ord = { losa:0, flex:0, vig:1, cor:1, con:2, esp:2, def:3 };
   for(const x of [...r.chk].sort((a, b) => (ord[a.g] ?? 9) - (ord[b.g] ?? 9))){
     if(x.g !== gAnt){ h += `<tr><td colspan="5" style="font-weight:600;color:#475569;background:#f8fafc">${G[x.g] || ''}</td></tr>`; gAnt = x.g; }
     if(x.falta){ h += `<tr><td colspan="5"><span class="pill pend">!</span> ${esc(x.t)}</td></tr>`; continue; }
@@ -118,6 +123,7 @@ function pintarEdEP(X){
       <div class="f"><label>D de la zona (con la losa)</label><div class="in-ro">${fx(Z.D, 2)} kN/m² (losa ${fx(C.losa, 2)})</div></div>
       <div class="f"><label>L de la zona</label><div class="in-ro">${fx(Z.L, 2)} kN/m²</div></div>
     </div>`;
+  if(tipo === 'maciza'){ h += macizaEdHTML(e, r, ro); box.innerHTML = h; const l = document.querySelector(`[data-selep="${e.id}"] .pill`); if(l) l.outerHTML = pillRes(e.res); activarEdEP(X, e); return; }
   if(r.pend){ h += `<div class="note" style="margin-top:10px">La revisión de la ${esc((TIPO_EP[tipo] || 'losa').toLowerCase())} (C.8.3.3 / Tablas C.13.9 / C.8.13) es la siguiente etapa de esta pestaña.</div></div>`; box.innerHTML = h; activarEdEP(X, e); return; }
   h += `<div class="${tipo === 'deck' ? 'ep-two' : ''}"><div>
     <h4 class="sub"><span class="ep-n">1</span>${tipo === 'deck' ? 'Lámina (tabla del fabricante)' : 'Placa (tabla del fabricante)'}</h4>
@@ -168,10 +174,71 @@ function activarEP(X){
   $$('[data-selep]').forEach(b => b.onclick = () => { selEP = b.dataset.selep; $('#epLista').innerHTML = listaEP(X, datosCA()); activarEP(X); pintarEdEP(X); });
 }
 function activarEdEP(X, e){
-  const re = () => { guardarMemoria(); pintarEdEP(X); };
+  const re = () => { guardarMemoria(); pintarEdEP(X); const l = $('#epLista'); if(l){ l.innerHTML = listaEP(X, datosCA()); activarEP(X); } };
   $$('[data-epv]').forEach(i => i.onchange = () => { const k = i.dataset.epv; e[k] = k === 'nom' ? i.value.trim() : i.value.trim().replace(',', '.');
     if(k === 'perf'){ const es = EntrepisosC.espDe(e.perf); if(!es.includes(+e.t)) e.t = es[es.length - 1]; } re(); });
   $$('[data-epcon]').forEach(b => b.onclick = () => { e.con = b.dataset.epcon; re(); });
+  $$('[data-epdir]').forEach(b => b.onclick = () => { e.dirs = b.dataset.epdir; re(); });
+  if(esIng()) $$('[data-epb]').forEach(g => g.onclick = () => { const k = g.dataset.epb; e[k] = !e[k]; re(); });
   const p = $('#epProp'); if(p) p.onclick = () => { const r = calcEP(e), P = r.o && EntrepisosC.proponerVig(r.o); if(!P) return toast('Ningún perfil del catálogo cumple con esta luz: pruebe con pernos o acercando las viguetas.', 6000); e.perf = P.perf; e.t = P.t; re(); };
   const d = $('#epDel'); if(d) d.onclick = () => { if(!confirm(`¿Eliminar ${e.nom}?`)) return; X.ent = X.ent.filter(q => q !== e); selEP = X.ent[0]?.id; guardarMemoria(); paneAnexoD(); };
+}
+
+// ── Losa maciza: editor, dibujo del tablero (bordes que se tocan para cambiarlos) y tabla de acero ──
+function svgTableroEP(e, M){
+  const dos = (e.dirs || '2') === '2';
+  if(!dos){ const tr = e.tramo || 'extremo', W = 340, y = 70;
+    const ap = x => `<path d="M${x - 8} ${y + 16} L${x} ${y + 2} L${x + 8} ${y + 16} Z" fill="#94a3b8"/>`;
+    let g = `<text x="10" y="18" class="vc-tx" font-weight="600">Franja de 1 m (corte)</text>`;
+    const vanos = tr === 'simple' ? [[40, 300]] : tr === 'voladizo' ? [[40, 220]] : tr === 'extremo' ? [[40, 190], [190, 320]] : [[20, 120], [120, 230], [230, 330]];
+    const resalta = tr === 'interior' ? 1 : 0;
+    vanos.forEach(([a, b], i) => g += `<rect x="${a}" y="${y - 10}" width="${b - a}" height="10" fill="${i === resalta ? '#bfdbfe' : '#e5e7eb'}" stroke="#475569"/>`);
+    if(tr === 'voladizo') g += `<rect x="20" y="${y - 30}" width="20" height="50" fill="#94a3b8"/>`; else vanos.forEach(([a, b], i) => { if(i === 0) g += tr === 'extremo' && (e.apExt || 'viga') !== 'libre' ? `<rect x="${a - 10}" y="${y - 14}" width="12" height="34" fill="#94a3b8"/>` : ap(a); g += ap(b); });
+    g += `<text x="${(vanos[resalta][0] + vanos[resalta][1]) / 2}" y="${y + 34}" text-anchor="middle" class="vc-tx">ln = ${fx(nCA(e.ln), 2)} m (vano que se diseña)</text>`;
+    return `<svg viewBox="0 0 ${W} 120" class="vc-svg" style="max-width:340px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px">${g}</svg>`; }
+  const la = nCA(e.la) || 4, lb = nCA(e.lb) || 5, k = 220 / Math.max(la, lb), w = lb * k, hh = la * k, x0 = 60, y0 = 34;
+  const bord = (key, x1, y1, x2, y2, lbl, lx, ly) => { const on = !!e[key];
+    return `<g data-epb="${key}" style="cursor:pointer"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="18"/>
+      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on ? '#0f2a5c' : '#94a3b8'}" stroke-width="${on ? 6 : 2}" ${on ? '' : 'stroke-dasharray="6 4"'}/>
+      <text x="${lx}" y="${ly}" text-anchor="middle" class="vc-tx" fill="${on ? '#0f2a5c' : '#64748b'}">${lbl}: ${on ? 'continuo' : 'discontinuo'}</text></g>`; };
+  let g = `<rect x="${x0}" y="${y0}" width="${w}" height="${hh}" fill="#eef2ff" stroke="none"/>`;
+  g += bord('bA1', x0, y0, x0 + w, y0, 'Borde largo', x0 + w / 2, y0 - 8) + bord('bA2', x0, y0 + hh, x0 + w, y0 + hh, 'Borde largo', x0 + w / 2, y0 + hh + 16);
+  g += bord('bB1', x0, y0, x0, y0 + hh, '', 0, 0) + bord('bB2', x0 + w, y0, x0 + w, y0 + hh, '', 0, 0);
+  g += `<text x="${x0 - 8}" y="${y0 + hh / 2}" text-anchor="end" class="vc-tx">${e.bB1 ? 'cont.' : 'disc.'}</text><text x="${x0 + w + 8}" y="${y0 + hh / 2}" class="vc-tx">${e.bB2 ? 'cont.' : 'disc.'}</text>`;
+  g += `<text x="${x0 + w / 2}" y="${y0 + hh / 2 - 4}" text-anchor="middle" class="vc-tx">la = ${fx(la, 2)} · lb = ${fx(lb, 2)} m</text>`;
+  if(M?.ok) g += `<text x="${x0 + w / 2}" y="${y0 + hh / 2 + 12}" text-anchor="middle" class="vc-tx" font-weight="600">caso ${M.caso} · m = ${fx(M.m, 2)}</text>`;
+  return `<svg viewBox="0 0 ${x0 * 2 + w} ${y0 + hh + 30}" class="vc-svg" style="max-width:360px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px" role="img" aria-label="Tablero de la losa: toque un borde para cambiarlo">${g}</svg>
+    <div class="hint">Toque un borde para cambiarlo entre continuo (línea gruesa) y discontinuo.</div>`;
+}
+function macizaEdHTML(e, r, ro){
+  const c = r.c, M = r.mac, inp = (k, ph = '') => `<input data-epv="${k}" inputmode="decimal" value="${esc(e[k] ?? '')}" placeholder="${esc(ph)}" ${ro}/>`;
+  const sel = (k, ops, def) => `<select data-epv="${k}" ${ro}>${ops.map(([a, b]) => `<option value="${a}" ${String(e[k] ?? def) === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+  const dos = (e.dirs || '2') === '2';
+  let h = `<div class="ep-two"><div>
+    <h4 class="sub"><span class="ep-n">1</span>Losa maciza de ${fx(nCA(c.e) * 1000, 0)} mm (Anexo A)</h4>
+    <div class="f"><label>¿Cómo trabaja?</label><div class="seg-ep">${[['1', 'Una dirección (C.8.3.3)'], ['2', 'Dos direcciones (Tablas C.13.9)']].map(([k, t]) => `<button type="button" data-epdir="${k}" class="${(e.dirs || '2') === k ? 'on' : ''}" ${ro}>${t}</button>`).join('')}</div></div>
+    <div class="fg g4" style="margin-top:8px">`;
+  if(dos) h += `<div class="f"><label>Luz libre corta la (m)</label>${inp('la')}</div><div class="f"><label>Luz libre larga lb (m)</label>${inp('lb')}</div>`;
+  else h += `<div class="f"><label>Luz libre ln (m)</label>${inp('ln')}</div><div class="f"><label>Vano</label>${sel('tramo', [['simple', 'simplemente apoyado'], ['extremo', 'extremo de una losa continua'], ['interior', 'interior'], ['voladizo', 'voladizo']], 'extremo')}</div>
+      ${(e.tramo || 'extremo') === 'extremo' ? `<div class="f"><label>Número de vanos</label>${sel('nV', [['2', 'dos'], ['3', 'más de dos']], '3')}</div><div class="f"><label>Apoyo exterior</label>${sel('apExt', [['libre', 'sin restricción (muro)'], ['viga', 'viga de borde'], ['columna', 'columna']], 'viga')}</div>` : ''}`;
+  h += `<div class="f"><label>Barra</label>${sel('bar', [['#3', '#3 (3/8")'], ['#4', '#4 (1/2")'], ['#5', '#5 (5/8")']], '#4')}</div><div class="f"><label>Recubrimiento (mm)</label>${inp('rec', '20')}</div></div>
+    ${!dos ? '<p class="hint" style="margin-top:4px">Coeficientes de C.8.3.3: dos o más vanos parecidos (el mayor no más de 20 % más largo que el menor), carga uniforme y L ≤ 3D.</p>' : ''}
+    </div><div>${svgTableroEP(e, M)}</div></div>`;
+  if(r.av.length) h += r.av.map(a => `<div class="note amber">${esc(a)}</div>`).join('');
+  if(M?.ok){
+    h += `<h4 class="sub" style="margin-top:14px">Acero (franja de 1 m)</h4><div class="tw"><table class="t"><thead><tr><th>Posición</th><th class="n">Mu (kN·m/m)</th><th class="n">d (mm)</th><th class="n">As req. (mm²/m)</th><th>Rige</th><th>Refuerzo</th></tr></thead><tbody>
+      ${M.pos.map(p => `<tr><td>${esc(p.nom)}</td><td class="n">${p.Mu ? fx(p.Mu, 2) : '—'}</td><td class="n">${fx(p.d, 0)}</td><td class="n">${fx(p.req, 0)}</td><td>${esc(p.rige)}</td><td><b>${esc(e.bar || '#4')} c/ ${p.s} mm</b> <small class="hint">(${fx(p.AsP, 0)} mm²/m)</small></td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">As mín. = 0.0018·b·h = ${fx(M.Asmin, 0)} mm²/m · separación máxima ${dos ? '2h (C.13.3.2)' : '3h (C.7.6.5)'} y 450 mm; temperatura 5h y 450 mm.</p>`;
+  }
+  const mal = r.chk.filter(x => !x.aviso && !x.falta && x.ratio > 1);
+  h += `<h4 class="sub" style="margin-top:14px">Chequeos ${r.ratio != null ? okPVC(r.cumple, r.ratio) : ''}${mal.length && esIng() ? bulbHTML(sugMacEP(e, r, mal)) : ''}</h4>${chkTablaEP(r)}`;
+  if(M?.ok) h += `<details class="d-opc" style="margin-top:10px"><summary>Ver cálculo detallado</summary>${tabla(['', ''], M.pasos)}</details>`;
+  return h + '</div>';
+}
+function sugMacEP(e, r, malos){
+  const ops = [], M = r.mac;
+  if(malos.some(x => x.g === 'esp')){ const hmin = malos.find(x => x.g === 'esp').dem; ops.push({ t:`Subir el espesor a ${Math.ceil(hmin / 10) * 10} mm en el Anexo A (lo común del piso)`, mejor:true }); ops.push({ t:'O calcular las deflexiones (Ie y diferidas, C.9.5.2) para justificar el espesor actual' }); }
+  if(malos.some(x => x.g === 'flex')) ops.push({ t:'Usar una barra mayor (sube la separación) o subir el espesor' });
+  if(malos.some(x => x.g === 'cor')) ops.push({ t:'Subir el espesor (el concreto toma todo el cortante en losas)' });
+  return { tit:malos[0].t.toLowerCase(), por:malos.map(x => esc(x.t)).join('<br>'), ops };
 }
