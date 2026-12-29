@@ -186,7 +186,23 @@ function maciza(o){
   const pon = (nom, Mu, d, smax, ref) => { const r = asLosa(Mu, d, fc, fy), req = Math.max(r.As, Asmin), sp = sepLosa(req, bar, smax);
     pos.push({ nom, Mu, d, As:r.As, req, s:sp.s, AsP:sp.As, et:r.et, ref, rige:r.As >= Asmin ? 'flexión' : '0.0018·b·h' });
     if(!isFinite(r.As)) add('flex', `${nom}: la sección no alcanza`, Mu, 0, 'kN·m/m', ref); else if(r.As > Asmin) add('flex', `${nom}: εt ≥ 0.005 (φ = 0.90)`, 0.005, r.et, '', 'C.10.3.4', { fmt:4 });
-    if(sp.s < 75) add('flex', `${nom}: separación ${sp.s} mm con barra ${bar}`, 75, sp.s, 'mm', 'práctica constructiva', { fmt:0 }); };
+    if(sp.s < 75) add('flex', `${nom}: separación ${sp.s} mm con barra ${bar}`, 75, sp.s, 'mm', 'práctica constructiva', { fmt:0 }); return pos[pos.length - 1]; };
+  // ── Deflexiones (C.9.5.2): Ie de Branson con el momento de servicio D + L (C.9.5.2.3), promedio en luces continuas (C.9.5.2.4),
+  // Δ = 5ℓ²/(48EcIe)·[Mm − 0.1(M1 + M2)] (voladizo M·ℓ²/(4EcIe)); diferida λ = ξ/(1 + 50ρ') sobre D + % de L sostenida (C.9.5.2.5, ρ' = 0 del lado seguro)
+  const Ec = 4700 * Math.sqrt(fc), fr = 0.62 * Math.sqrt(fc), Ig = 1000 * h ** 3 / 12, Mcr = fr * Ig / (h / 2) / 1e6, nE = 200000 / Ec;
+  const Icr = (As, d) => { if(!(As > 0)) return Ig; const nA = nE * As, kd = (-nA + Math.sqrt(nA * nA + 2 * 1000 * nA * d)) / 1000; return 1000 * kd ** 3 / 3 + nA * (d - kd) ** 2; };
+  const IeDe = (Ma, As, d) => { if(!(Ma > Mcr)) return Ig; const r = (Mcr / Ma) ** 3; return Math.min(Ig, r * Ig + (1 - r) * Icr(As, d)); };
+  const xi = n0(o.xi) || 2.0, sust = (o.sust === '' || o.sust == null ? 25 : n0(o.sust)) / 100, noEst = o.noEst || 'dano';
+  const deflex = (l, mom, ref) => {   // mom(wD, wL) → { Mm, M1, M2, cant }; secciones { m:{As,d}, e1, e2 }
+    const t = mom(D, L), Iem = IeDe(Math.abs(t.Mm), ref.m.As, ref.m.d), Ie1 = t.M1 ? IeDe(t.M1, ref.e1.As, ref.e1.d) : null, Ie2 = t.M2 ? IeDe(t.M2, ref.e2.As, ref.e2.d) : null;
+    const Ie = t.cant ? Iem : Ie1 && Ie2 ? 0.70 * Iem + 0.15 * (Ie1 + Ie2) : Ie1 || Ie2 ? 0.85 * Iem + 0.15 * (Ie1 || Ie2) : Iem;
+    const dl = (wd, wl) => { const q = mom(wd, wl), L2 = (l * 1000) ** 2; return q.cant ? q.Mm * 1e6 * L2 / (4 * Ec * Ie) : 5 * L2 / (48 * Ec * Ie) * (q.Mm - 0.1 * ((q.M1 || 0) + (q.M2 || 0))) * 1e6; };
+    const dT = dl(D, L), dD = dl(D, 0), dL = dT - dD, dS = dl(D, sust * L), lam = xi / (1 + 50 * 0), dAfter = lam * dS + dL, lmm = (t.cant ? 2 : 1) * l * 1000;
+    add('def', 'Deflexión inmediata por la viva', dL, lmm / 360, 'mm', `Tabla C.9.5(b) · ℓ/360${t.cant ? ' (ℓ = 2 × voladizo)' : ''}`, { inv:true, fmt:1 });
+    if(noEst !== 'no') add('def', `Deflexión después de colocar los elementos no estructurales (λ·Δ sostenida + Δ viva)`, dAfter, lmm / (noEst === 'dano' ? 480 : 240), 'mm', `Tabla C.9.5(b) · ℓ/${noEst === 'dano' ? 480 : 240}`, { inv:true, fmt:1 });
+    pasos.push(['Deflexiones', `Ec = 4700√f'c = ${Ec.toFixed(0)} MPa · Ig = ${(Ig / 1e6).toFixed(1)}×10⁶ mm⁴/m · Mcr = fr·Ig/yt = ${Mcr.toFixed(2)} kN·m/m (fr = 0.62√f'c) · Ma (D + L) = ${Math.abs(t.Mm).toFixed(2)} kN·m/m${t.M1 || t.M2 ? ` en el centro, ${[t.M1, t.M2].filter(x => x).map(x => x.toFixed(2)).join(' y ')} en los apoyos` : ''} · Ie = ${(Ie / 1e6).toFixed(1)}×10⁶ mm⁴/m${Ie1 || Ie2 ? ' (promedio C.9.5.2.4)' : ''} · Δ D + L = ${dT.toFixed(1)} mm, Δ D = ${dD.toFixed(1)}, Δ L = ${dL.toFixed(1)} · diferida: λ = ξ/(1 + 50ρ') = ${lam.toFixed(2)} (ξ = ${xi}, ρ' = 0) sobre D + ${(sust * 100).toFixed(0)} % de L = ${dS.toFixed(1)} mm → ${(lam * dS).toFixed(1)} mm`]);
+    return { Ie, dT, dD, dL, dS, lam, dAfter };
+  };
   if(o.dirs !== '2'){
     const ln = n0(o.ln), tr = o.tramo || 'simple', d = h - rec - db / 2;
     if(!(ln > 0)) return { ok:false, err:'Escriba la luz libre de la losa.' };
@@ -200,15 +216,20 @@ function maciza(o){
     hmin *= fyF;
     pasos.push(['Momentos (franja de 1 m)', `${nCont} · ln = ${ln.toFixed(2)} m`]);
     const smax = Math.min(3 * h, 450);
-    if(Mp > 0) pon('Acero inferior (M+)', Mp, d, smax, 'C.8.3.3');
-    if(Mi > 0) pon(tr === 'voladizo' ? 'Acero superior en el apoyo' : 'Acero superior en el apoyo interior (M−)', Mi, d, smax, 'C.8.3.3');
-    if(Me > 0) pon('Acero superior en el apoyo exterior (M−)', Me, d, smax, 'C.8.3.3');
+    const pP = Mp > 0 ? pon('Acero inferior (M+)', Mp, d, smax, 'C.8.3.3') : null;
+    const pI = Mi > 0 ? pon(tr === 'voladizo' ? 'Acero superior en el apoyo' : 'Acero superior en el apoyo interior (M−)', Mi, d, smax, 'C.8.3.3') : null;
+    const pE = Me > 0 ? pon('Acero superior en el apoyo exterior (M−)', Me, d, smax, 'C.8.3.3') : null;
+    const k = x => x / l2;   // coeficiente del momento (× w·ln²)
+    const sec = p => p ? { As:p.AsP, d } : { As:0, d };
+    const DEF1 = deflex(ln, (wd, wl) => { const ws = (wd + wl) * ln * ln;
+      return tr === 'voladizo' ? { Mm:k(Mi) * ws, cant:true } : { Mm:k(Mp) * ws, M1:k(Mi) * ws, M2:k(Me) * ws }; },
+      tr === 'voladizo' ? { m:sec(pI) } : { m:sec(pP), e1:sec(pI), e2:sec(pE) });
     const sT = sepLosa(Asmin, bar, Math.min(5 * h, 450));
     pos.push({ nom:'Acero de repartición y temperatura (perpendicular)', Mu:0, d, As:0, req:Asmin, s:sT.s, AsP:sT.As, rige:'0.0018·b·h (C.7.12)' });
     const Vc = 0.75 * 0.17 * Math.sqrt(fc) * 1000 * d / 1000;
     add('cor', `Cortante (franja de 1 m${tr === 'extremo' ? ', 1.15wl/2 en el primer apoyo interior' : ''})`, V, Vc, 'kN/m', 'C.11.2.1');
-    add('esp', 'Espesor mínimo sin calcular deflexiones', hmin, h, 'mm', `Tabla C.9.5(a) · l/${tr === 'simple' ? 20 : tr === 'voladizo' ? 10 : tr === 'extremo' ? 24 : 28}${fy !== 420 ? ' × (0.4 + fy/700)' : ''}`, { fmt:0 });
-    return { ok:true, dirs:'1', h, d, wu, pos, chk, pasos, av, ratio:Math.max(...chk.map(c => c.ratio)), Asmin };
+    add('esp', 'Espesor mínimo sin calcular deflexiones (las deflexiones se calculan igual)', hmin, h, 'mm', `Tabla C.9.5(a) · l/${tr === 'simple' ? 20 : tr === 'voladizo' ? 10 : tr === 'extremo' ? 24 : 28}${fy !== 420 ? ' × (0.4 + fy/700)' : ''}`, { fmt:0, inv:true, aviso:true, avTxt:'Ver deflexiones' });
+    return { ok:true, dirs:'1', h, d, wu, pos, chk, pasos, av, def:DEF1, ratio:Math.max(...chk.filter(c => !c.aviso).map(c => c.ratio)), Asmin };
   }
   // ── Dos direcciones: método de los coeficientes (C.13.9) ──
   let la = n0(o.la), lb = n0(o.lb), cA1 = !!o.bA1, cA2 = !!o.bA2, cB1 = !!o.bB1, cB2 = !!o.bB2;
@@ -225,9 +246,9 @@ function maciza(o){
   pasos.push(['Coeficientes', `negativo Ca ${Can == null ? '—' : Can.toFixed(4)}, Cb ${Cbn == null ? '—' : Cbn.toFixed(4)} · muerta Ca ${CaD.toFixed(4)}, Cb ${CbD.toFixed(4)} · viva Ca ${CaL.toFixed(4)}, Cb ${CbL.toFixed(4)} · cortante qa ${qa.toFixed(2)}, qb ${qb.toFixed(2)}`]);
   pasos.push(['Momentos', `Ma+ = (Ca,D·${wD.toFixed(2)} + Ca,L·${wL.toFixed(2)})·la² = ${MaP.toFixed(2)} · Mb+ = ${MbP.toFixed(2)} kN·m/m${Can != null ? ` · Ma− = Ca·wu·la² = ${(Can * wu * la * la).toFixed(2)}` : ''}${Cbn != null ? ` · Mb− = ${(Cbn * wu * lb * lb).toFixed(2)}` : ''} · en bordes discontinuos M− = M+/3`]);
   const smax = Math.min(2 * h, 450);
-  pon('Dirección corta (la), acero inferior', MaP, da, smax, 'C.13.9-2/3');
+  const pA = pon('Dirección corta (la), acero inferior', MaP, da, smax, 'C.13.9-2/3');
   pon('Dirección larga (lb), acero inferior', MbP, dbb, smax, 'C.13.9-2/3');
-  if(Can != null) pon('Bordes largos continuos, acero superior (dirección la)', Can * wu * la * la, da, smax, 'C.13.9-1');
+  const pAn = Can != null ? pon('Bordes largos continuos, acero superior (dirección la)', Can * wu * la * la, da, smax, 'C.13.9-1') : null;
   if(nl < 2) pon('Bordes largos discontinuos, acero superior (M+/3)', MaP / 3, da, smax, 'C.13.9');
   if(Cbn != null) pon('Bordes cortos continuos, acero superior (dirección lb)', Cbn * wu * lb * lb, dbb, smax, 'C.13.9-1');
   if(ns < 2) pon('Bordes cortos discontinuos, acero superior (M+/3)', MbP / 3, dbb, smax, 'C.13.9');
@@ -235,8 +256,12 @@ function maciza(o){
   add('cor', 'Cortante en los bordes largos (qa·wu·la/2)', Va, Vc(da), 'kN/m', 'C.13.9-4 · C.11.2.1');
   add('cor', 'Cortante en los bordes cortos (qb·wu·lb/2)', Vb, Vc(dbb), 'kN/m', 'C.13.9-4 · C.11.2.1');
   const beta = lb / la, hmin = Math.max(90, lb * 1000 * (0.8 + fy / 1400) / (36 + 9 * beta));
-  add('esp', 'Espesor mínimo sin calcular deflexiones (con vigas en los bordes)', hmin, h, 'mm', 'C.9.5.3.3 (c) · ln(0.8 + fy/1400)/(36 + 9β)', { fmt:0 });
-  return { ok:true, dirs:'2', h, d:da, da, db:dbb, la, lb, m, caso, nl, ns, wu, wD, wL, qa, qb, Va, Vb, pos, chk, pasos, av, ratio:Math.max(...chk.map(c => c.ratio)), Asmin };
+  add('esp', 'Espesor mínimo sin calcular deflexiones (con vigas en los bordes; las deflexiones se calculan igual)', hmin, h, 'mm', 'C.9.5.3.3 (c) · ln(0.8 + fy/1400)/(36 + 9β)', { fmt:0, inv:true, aviso:true, avTxt:'Ver deflexiones' });
+  // deflexión de la franja central en la luz corta con los momentos de los coeficientes en servicio (vigas de borde rígidas)
+  const DEF = deflex(la, (wd, wl) => { const mm = (CaD * wd + CaL * wl) * la * la, mn = Can != null ? Can * (wd + wl) * la * la : 0;
+    return { Mm:mm, M1:cA1 ? mn : 0, M2:cA2 ? mn : 0 }; }, { m:{ As:pA.AsP, d:da }, e1:{ As:pAn?.AsP || 0, d:da }, e2:{ As:pAn?.AsP || 0, d:da } });
+  pasos.push(['Deflexión en dos direcciones', 'Franja central en la luz corta con los momentos de servicio de las Tablas C.13.9 (vigas de borde sin deformarse)']);
+  return { ok:true, dirs:'2', def:DEF, h, d:da, da, db:dbb, la, lb, m, caso, nl, ns, wu, wD, wL, qa, qb, Va, Vb, pos, chk, pasos, av, ratio:Math.max(...chk.filter(c => !c.aviso).map(c => c.ratio)), Asmin };
 }
 
 const api = { PERF_C, ESP_C, espDe, maciza, coef139, TAB139, CASO139, BAR_L, cajon, vigueta, proponerVig, perfC };

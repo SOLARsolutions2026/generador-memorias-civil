@@ -33,7 +33,7 @@ function calcEP(e){
   } else if(tipo === 'maciza'){
     const DC = S.m.anexos?.DC || {};
     out.mac = EntrepisosC.maciza({ h:c.e, rec:e.rec || 20, bar:e.bar || '#4', fc:DC.fc || 21, fy:DC.fy || 420, D:Z.D, L:Z.L, dirs:e.dirs || '2',
-      ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt, la:e.la, lb:e.lb, bA1:e.bA1, bA2:e.bA2, bB1:e.bB1, bB2:e.bB2 });
+      ln:e.ln, tramo:e.tramo, nV:e.nV, apExt:e.apExt, la:e.la, lb:e.lb, bA1:e.bA1, bA2:e.bA2, bB1:e.bB1, bB2:e.bB2, noEst:e.noEst, sust:e.sust, xi:e.xi });
     if(out.mac.ok){ out.chk.push(...out.mac.chk); out.av.push(...out.mac.av); } else out.chk.push({ g:'flex', t:out.mac.err, falta:true });
   } else out.pend = true;
   if(tipo === 'deck'){
@@ -222,6 +222,10 @@ function macizaEdHTML(e, r, ro){
   else h += `<div class="f"><label>Luz libre ln (m)</label>${inp('ln')}</div><div class="f"><label>Vano</label>${sel('tramo', [['simple', 'simplemente apoyado'], ['extremo', 'extremo de una losa continua'], ['interior', 'interior'], ['voladizo', 'voladizo']], 'extremo')}</div>
       ${(e.tramo || 'extremo') === 'extremo' ? `<div class="f"><label>Número de vanos</label>${sel('nV', [['2', 'dos'], ['3', 'más de dos']], '3')}</div><div class="f"><label>Apoyo exterior</label>${sel('apExt', [['libre', 'sin restricción (muro)'], ['viga', 'viga de borde'], ['columna', 'columna']], 'viga')}</div>` : ''}`;
   h += `<div class="f"><label>Barra</label>${sel('bar', [['#3', '#3 (3/8")'], ['#4', '#4 (1/2")'], ['#5', '#5 (5/8")']], '#4')}</div><div class="f"><label>Recubrimiento (mm)</label>${inp('rec', '20')}</div></div>
+    <h4 class="sub" style="margin-top:12px"><span class="ep-n">2</span>Deflexiones (C.9.5.2: Ie y diferidas)</h4>
+    <div class="fg g4"><div class="f"><label>Elementos no estructurales</label>${sel('noEst', [['dano', 'muros que se dañan (ℓ/480)'], ['nodano', 'que no se dañan (ℓ/240)'], ['no', 'no soporta elementos']], 'dano')}</div>
+      <div class="f"><label>Viva sostenida (% de L)</label>${inp('sust', '25')}</div>
+      <div class="f"><label>Tiempo (ξ)</label>${sel('xi', [['1', '3 meses (1.0)'], ['1.2', '6 meses (1.2)'], ['1.4', '12 meses (1.4)'], ['2', '5 años o más (2.0)']], '2')}</div></div>
     ${!dos ? '<p class="hint" style="margin-top:4px">Coeficientes de C.8.3.3: dos o más vanos parecidos (el mayor no más de 20 % más largo que el menor), carga uniforme y L ≤ 3D.</p>' : ''}
     </div><div>${svgTableroEP(e, M)}</div></div>`;
   if(r.av.length) h += r.av.map(a => `<div class="note amber">${esc(a)}</div>`).join('');
