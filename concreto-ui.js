@@ -17,8 +17,8 @@ const VIVAS_CA = [   // NSR-10 Tabla B.4.2.1-1 (kN/m²) — POR REVISAR con Amo
   ['Oficinas', 2.0], ['Oficinas — corredores y escaleras', 3.0], ['Educativo — salones de clase', 2.0], ['Educativo — corredores y escaleras', 5.0],
   ['Comercio minorista', 5.0], ['Comercio mayorista', 6.0], ['Reunión — corredores, escaleras y balcones', 5.0], ['Restaurantes', 5.0],
   ['Garaje — automóviles de pasajeros', 2.5], ['Cubierta inclinada no accesible (Lr)', 0.5], ['Otro (escribir la viva)', null] ];
-const LOSAS_CA = [   // kN/m² del sistema de losa — POR REVISAR (fichas del fabricante)
-  ['placa', 'Placa fácil', 2.0], ['deck', 'Metaldeck (lámina + concreto)', 2.2], ['maciza', 'Maciza (24 kN/m³ × espesor)', null],
+const LOSAS_CA = [   // kN/m² del sistema de losa; placa fácil y metaldeck salen de los manuales (29-dic)
+  ['placa', 'Placa fácil (Santafé)', null], ['deck', 'Metaldeck 2" cal. 22 (Metalco)', null], ['maciza', 'Maciza (24 kN/m³ × espesor)', null],
   ['aligerada', 'Aligerada', 3.5], ['cubierta', 'Cubierta liviana (lámina)', 0.15], ['otra', 'Otra (escribir el peso)', 0] ];
 const ACABADOS_CA = [   // Tabla B.3.4.1-3
   ['', 'Ninguno', 0], ['ceram12', 'Baldosa cerámica (20 mm) sobre 12 mm de mortero', 0.8], ['ceram25', 'Baldosa cerámica (20 mm) sobre 25 mm de mortero', 1.1],
@@ -27,6 +27,35 @@ const ACABADOS_CA = [   // Tabla B.3.4.1-3
 const CIELOS_CA = [   // Tabla B.3.4.1-1 y fabricantes
   ['', 'Ninguno', 0], ['pvc', 'PVC', 0.05], ['drywall', 'Drywall (tablero de yeso 12 mm)', 0.10], ['canal', 'Canales suspendidas de acero', 0.10],
   ['panete', 'Pañete en yeso o concreto', 0.25], ['entram', 'Entramado metálico afinado en yeso', 0.50], ['otro', 'Otro (escribir el peso)', 0] ];
+/* Manuales que mandó Amo (29-dic):
+   PlacaFácil Santafé: 166 kg/m² sin vigas (torta de 4 cm), luz máx. 3.80 m, apuntalar si la luz > 2.30 m, perfiles cada 0.89 m;
+   tabla de carga viva máxima (kgf/m²) con torta e = 4 cm según carga de acabados (80 o 160 kgf/m²) y de muros divisorios
+   (0, 200 o 300 kgf/m²) para luces 2.00–4.00 m. Diafragma rígido hasta 5 pisos.
+   Metaldeck 2" cal. 22 Grado 40 (Metalco): peso propio de la losa compuesta por espesor total h (100–150 mm);
+   Apéndice 3 = carga total sobreimpuesta admisible (kgf/m², servicio, el peso propio ya incluido; L/360) por luz;
+   luz máxima sin apuntalar y por vibraciones; espesor mínimo 100 mm. */
+const PF_LUZ = [2.0,2.1,2.2,2.3,2.4,2.5,2.6,2.7,2.8,2.9,3.0,3.1,3.2,3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0];
+const PF_TAB = {   // [acabados kgf/m²][muros kgf/m²] → carga viva máxima por luz (null = fuera de tabla)
+  160:{ 300:[1021.1,888.4,772.5,670.7,580.7,501.0,429.8,366.2,308.9,257.3,210.6],
+        200:[1096.1,963.4,847.5,745.7,655.7,576.0,504.8,441.2,383.9,332.3,285.6,243.2,204.5],
+          0:[1246.1,1113.4,997.5,895.7,805.7,726.0,654.8,591.2,533.9,482.3,435.6,393.2,354.5,319.3,287.0,257.3,229.7,203.9,180.0] },
+   80:{ 300:[1081.1,948.4,832.5,730.7,640.7,561.0,489.8,426.2,368.9,317.3,270.6,228.2,189.5],
+        200:[1156.1,1023.4,907.5,805.7,715.7,636.0,564.8,501.2,443.9,392.3,345.6,303.2,264.5,229.3,197.0],
+          0:[1306.1,1173.4,1057.5,955.7,865.7,786.0,714.8,651.2,593.9,542.3,495.6,453.2,414.5,379.3,347.0,317.3,289.7,263.9,240.0,218.0,197.6] } };
+const MD_H = [100, 110, 120, 130, 140, 150];
+const MD = {   // espesor total h (mm) → peso kg/m², luz sin apuntalar, luz por vibraciones, sobreimpuesta por luz desde 2.0 m cada 0.1
+  100:{ kg:181, sa:2.01, vib:3.00, t:[1006,958,915,875,838,805,765,696,634,579,529] },
+  110:{ kg:205, sa:1.92, vib:3.30, t:[1118,1065,1016,972,932,894,860,817,746,681,623,571,523,479] },
+  120:{ kg:229, sa:1.84, vib:3.60, t:[1209,1151,1099,1051,1008,967,930,896,862,788,722,661,606,557,511,469,431] },
+  130:{ kg:253, sa:1.77, vib:3.90, t:[1280,1219,1164,1113,1067,1024,985,948,914,883,824,755,693,637,585,538,495,450] },
+  140:{ kg:278, sa:1.71, vib:4.20, t:[1331,1268,1210,1157,1109,1065,1024,986,951,918,887,852,782,719,661,608,552,493] },
+  150:{ kg:302, sa:1.66, vib:4.50, t:[1362,1297,1238,1184,1135,1090,1048,1009,973,939,908,879,851,803,739,671,599,533] } };
+const KGF = 9.81 / 1000;   // kgf/m² → kN/m²
+// Interpola una lista que empieza en 2.0 m cada 0.1 m; null si la luz se sale
+function porLuz(t, luz){ if(!(luz > 0)) return null; const x = (luz - 2.0) / 0.1; if(x < 0) return t[0]; const i = Math.floor(x + 1e-9);
+  if(i >= t.length - 1) return Math.abs(x - (t.length - 1)) < 1e-6 ? t[t.length - 1] : null; return t[i] + (t[i + 1] - t[i]) * (x - i); }
+const pesoPF = c => (166 + 24 * (nCA(c.tp || 4) - 4)) * KGF;   // 2400 kg/m³ × torta adicional
+const pesoMD = c => (MD[c.hd || 100]?.kg || 181) * KGF;
 const MUROS_CA = [ ['1.5', 'Bloque de arcilla pañetado por ambas caras (1.5)'], ['1.3', 'Bloque de arcilla sin pañetar (1.3)'], ['0.5', 'Drywall (0.5)'] ];
 
 const nomNivelCA = X => 'Nivel ' + (Math.max(1, ...X.niv.map(n => +(String(n.n).match(/(\d+)\s*$/) || [0, 0])[1])) + 1);
@@ -46,12 +75,13 @@ function datosCA(){
 // Pesos de lo común del piso (kN/m²)
 function comunCA(X, c){
   const lo = LOSAS_CA.find(l => l[0] === c.losa) || LOSAS_CA[0];
-  const losa = c.losa === 'maciza' ? G_CONC * nCA(c.e) : nCA(c.wl);
+  const auto = c.losa === 'placa' ? pesoPF(c) : c.losa === 'deck' ? pesoMD(c) : null;
+  const losa = c.losa === 'maciza' ? G_CONC * nCA(c.e) : auto != null ? (c.wlV !== '' && c.wlV != null ? nCA(c.wlV) : auto) : nCA(c.wl);
   const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], acab = c.acabV !== '' && c.acabV != null ? nCA(c.acabV) : ac[2];
   const mort = nCA(c.mort) / 1000 * nCA(X.gm || 22);
   const ci = CIELOS_CA.find(a => a[0] === (c.cielo || '')) || CIELOS_CA[0], cielo = c.cieloV !== '' && c.cieloV != null ? nCA(c.cieloV) : ci[2];
   const otras = nCA(c.otras);
-  return { losa, losaN:lo[1], acab, mort, cielo, otras, base:losa + acab + mort + otras };
+  return { losa, auto, losaN:lo[1], acab, mort, cielo, otras, base:losa + acab + mort + otras };
 }
 function zonaCA(X, c, z){
   const C = comunCA(X, c), A = nCA(z.A);
@@ -63,6 +93,29 @@ function zonaCA(X, c, z){
   // al modelo: si el software calcula el peso de la losa, se descuenta (solo cuando la zona usa la losa común)
   const Dmod = D - (X.losaMod && !(z.dl !== '' && z.dl != null) ? C.losa : 0);
   return { A, base, ci, mu, kNm, dx, D, Dmod, L:nCA(z.L) };
+}
+// Revisión de la losa con la tabla del fabricante (solo placa fácil y metaldeck, y solo zonas que usan la losa común)
+function losaChkCA(X, c, z){
+  if(!['placa','deck'].includes(c.losa)) return null;
+  const C = comunCA(X, c), r = zonaCA(X, c, z), luz = nCA(c.luz);
+  if(z.dl !== '' && z.dl != null) return { na:'La zona tiene su propio piso' };
+  if(!(luz > 0)) return { na:'Escriba la luz de la losa' };
+  const kgf = v => v / KGF, av = [];
+  if(c.losa === 'placa'){
+    const acab = kgf(C.acab + C.mort + C.otras + r.ci), mur = kgf(r.mu + r.dx);
+    const ca = acab <= 80.5 ? 80 : acab <= 160.5 ? 160 : null, cm = mur <= 0.5 ? 0 : mur <= 200.5 ? 200 : mur <= 300.5 ? 300 : null;
+    if(nCA(c.tp || 4) !== 4) av.push('La tabla es para torta de 4 cm; para otro espesor consulte al fabricante');
+    if(luz > 3.8) av.push('Luz mayor a 3.80 m: el manual pide dividirla con una viga intermedia');
+    if(luz > 2.3) av.push('Apuntalar durante la construcción (luz > 2.30 m)');
+    if(ca == null) return { dem:kgf(r.L), cap:null, ok:false, txt:`Acabados ${Math.round(acab)} kgf/m² > 160: fuera de la tabla`, av };
+    if(cm == null) return { dem:kgf(r.L), cap:null, ok:false, txt:`Muros ${Math.round(mur)} kgf/m² > 300: fuera de la tabla`, av };
+    const cap = porLuz(PF_TAB[ca][cm], luz);
+    return { dem:kgf(r.L), cap, ok:cap != null && kgf(r.L) <= cap + 0.05, txt:`Viva máx. con acabados ${ca} y muros ${cm} kgf/m²`, av, col:{ ca, cm, acab, mur } };
+  }
+  const M = MD[c.hd || 100], sob = kgf(r.D - C.losa + r.L), cap = porLuz(M.t, luz);
+  if(luz > M.sa) av.push(`Apuntalar durante la construcción (luz > ${M.sa} m sin apuntalar)`);
+  if(luz > M.vib) av.push(`Luz mayor que la recomendada por vibraciones (${M.vib} m)`);
+  return { dem:sob, cap, ok:cap != null && sob <= cap + 0.5, txt:`Sobreimpuesta total (muerta sin la losa + viva) con h = ${c.hd || 100} mm`, av };
 }
 const otroKN = o => o.t === 'conc' ? G_CONC * nCA(o.b) * nCA(o.h) * nCA(o.ml) : nCA(o.cant) * nCA(o.pu);
 function nivelCA(X, v){
@@ -104,7 +157,12 @@ function paneConcretoCA(){
   <div class="card"><div class="ct">${esc(v.n)} · lo común del piso</div>
     <div class="fg g4">
       <div class="f"><label>Losa</label><select data-cac="losa" ${ro}>${opt(LOSAS_CA, c.losa)}</select></div>
-      ${c.losa === 'maciza' ? inC('e', 'Espesor de la losa (m)', { ph:'0.10', h:`= ${fCA(C.losa)} kN/m²` }) : inC('wl', 'Peso de la losa (kN/m²)', { h:lo[0] === 'placa' || lo[0] === 'deck' ? 'Según la ficha del fabricante' : '' })}
+      ${c.losa === 'maciza' ? inC('e', 'Espesor de la losa (m)', { ph:'0.10', h:`= ${fCA(C.losa)} kN/m²` })
+        : c.losa === 'placa' ? inC('tp', 'Torta de concreto (cm)', { ph:'4', h:'Manual: 4 a 6 cm (la tabla de cargas es para 4 cm)' })
+        : c.losa === 'deck' ? `<div class="f"><label>Espesor total de la losa h</label><select data-cac="hd" ${ro}>${MD_H.map(h => `<option value="${h}" ${+(c.hd || 100) === h ? 'selected' : ''}>${h} mm</option>`).join('')}</select><div class="hint">Mínimo 100 mm (lámina de 2")</div></div>`
+        : inC('wl', 'Peso de la losa (kN/m²)')}
+      ${C.auto != null ? inC('wlV', 'Peso de la losa (kN/m²)', { ph:fCA(C.auto), h:c.losa === 'placa' ? `Manual: ${Math.round(C.auto / KGF)} kg/m² sin vigas. Vacío = el del manual` : `Manual: ${MD[c.hd || 100].kg} kg/m². Vacío = el del manual` }) : ''}
+      ${C.auto != null ? inC('luz', 'Luz de la losa (m)', { ph:'3.00', h:c.losa === 'placa' ? 'Entre apoyos de los perfiles; máx. 3.80 m' : 'Entre apoyos de la lámina' }) : ''}
       <div class="f"><label>Acabado de piso</label><select data-cac="acab" ${ro}>${opt(ACABADOS_CA, c.acab)}</select></div>
       ${inC('acabV', 'Peso del acabado (kN/m²)', { ph:fCA(ac[2]), h:'Vacío = el de la Tabla B.3.4.1-3' })}
       ${inC('mort', 'Mortero de nivelación (mm)', { ph:'40', h:`= ${fCA(C.mort)} kN/m²` })}
@@ -133,6 +191,7 @@ function paneConcretoCA(){
           ${S.caMu === v.id + ':' + z.id ? `<tr class="ca-mrow"><td colspan="${esIng() ? 10 : 9}">${murosHTML(z, i, r, ro)}</td></tr>` : ''}`; }).join('')}
     </table></div>
     ${esIng() ? '<button type="button" class="btn sm" id="caZAdd" style="margin-top:6px">＋ Agregar zona</button>' : ''}
+    ${losaRevHTML(X, v)}
   </div>
 
   <div class="card"><div class="ct">Elementos aparte del ${esc(v.n)}</div>
@@ -177,6 +236,19 @@ function paneConcretoCA(){
   </div>`);
   activarCA(X);
 }
+function losaRevHTML(X, v){
+  const c = v.com; if(!['placa','deck'].includes(c.losa)) return '';
+  const rs = v.zonas.map(z => ({ z, k:losaChkCA(X, c, z) })), av = [...new Set(rs.flatMap(r => r.k?.av || []))];
+  const pf = c.losa === 'placa';
+  return `<h4 class="sub" style="margin-top:14px">Revisión de la losa con la tabla del fabricante (${pf ? 'PlacaFácil Santafé' : 'Metaldeck 2" cal. 22'}) · luz ${nCA(c.luz) > 0 ? fCA(nCA(c.luz)) + ' m' : '—'}</h4>
+    <div class="ca-wrap"><table class="t"><tr><th>Zona</th><th>${pf ? 'Columna de la tabla' : 'Qué se compara'}</th><th class="n">${pf ? 'Viva (kgf/m²)' : 'Sobreimpuesta (kgf/m²)'}</th><th class="n">Admisible (kgf/m²)</th><th>Resultado</th></tr>
+    ${rs.map(({ z, k }) => k?.na ? `<tr><td>${esc(z.n)}</td><td colspan="4" class="hint">${esc(k.na)}</td></tr>`
+      : `<tr><td>${esc(z.n)}</td><td>${esc(k.txt)}${k.col ? `<div class="hint">acabados ${Math.round(k.col.acab)} · muros ${Math.round(k.col.mur)} kgf/m²</div>` : ''}</td><td class="n">${Math.round(k.dem)}</td><td class="n">${k.cap != null ? Math.round(k.cap) : '—'}</td>
+        <td>${k.cap == null ? pill('no', 'Fuera de tabla') : k.ok ? pill('ok', 'Cumple') : pill('no', 'No cumple')}</td></tr>`).join('')}
+    </table></div>
+    ${av.map(a => `<div class="aviso">${esc(a)}</div>`).join('')}
+    <div class="hint">${pf ? 'Acabados = acabado + mortero + otras + cielo raso de la zona; muros = muros de la zona + otra D. Se usa la columna igual o mayor de la tabla (acabados 80 o 160; muros 0, 200 o 300 kgf/m²) e interpolación por luz.' : 'Carga de servicio sobreimpuesta = toda la muerta de la zona menos el peso de la losa, más la viva (el manual ya incluye el peso propio). Deflexión L/360. Interpolación por luz.'}</div>`;
+}
 function murosHTML(z, i, r, ro){
   return `<div class="ca-mu"><b>Muros de «${esc(z.n)}»</b> <span class="hint">peso total ${fCA(r.kNm, 1)} kN ÷ ${fCA(r.A, 1)} m² = ${fCA(r.mu)} kN/m²</span>
     <table class="t"><tr><th class="n">Metros lineales</th><th class="n">Alto (m)</th><th>Peso por m² de muro (kN/m²)</th><th class="n">kN</th>${esIng() ? '<th></th>' : ''}</tr>
@@ -206,7 +278,7 @@ function activarCA(X){
   $$('[data-cax]').forEach(el => ent(el, val => X[el.dataset.cax] = val));
   $$('[data-cac]').forEach(el => { const k = el.dataset.cac;
     if(el.tagName === 'SELECT') el.onchange = () => { v.com[k] = el.value;
-      if(k === 'losa'){ const l = LOSAS_CA.find(x => x[0] === el.value); if(l && l[2] != null) v.com.wl = l[2]; if(el.value === 'maciza' && !v.com.e) v.com.e = 0.10; }
+      if(k === 'losa'){ const l = LOSAS_CA.find(x => x[0] === el.value); if(l && l[2] != null) v.com.wl = l[2]; if(el.value === 'maciza' && !v.com.e) v.com.e = 0.10; v.com.wlV = ''; }
       if(k === 'acab') v.com.acabV = ''; if(k === 'cielo') v.com.cieloV = ''; g(); paneConcretoCA(); };
     else ent(el, val => v.com[k] = val); });
   $$('[data-caz]').forEach(el => { const z = v.zonas[+el.dataset.caz], k = el.dataset.k;
