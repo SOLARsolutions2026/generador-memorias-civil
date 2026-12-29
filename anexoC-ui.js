@@ -36,6 +36,7 @@ async function cargarModeloC(f){
     await subir(path, new Blob([t], { type:'text/plain' }), 'text/plain');
     C.archivo = { nombre:f.name, path, fecha:new Date().toISOString(), kb:Math.round(f.size / 1024), firma };
     delete M.tablas; C.modelo = M; C.sinPeso = null; _txtSap = { path, fecha:C.archivo.fecha, t };
+    if(S.m.tipo === 'concreto' && typeof ppDeTexto === 'function'){ const X = datosCA(), P = ppDeTexto(t); if(!P.error){ X.pp = { nombre:f.name, fecha:C.archivo.fecha, kb:C.archivo.kb, ...P }; if(X.ppOn === undefined) X.ppOn = true; } }
     guardarMemoria(); toast(`Modelo leído: ${M.nudos.n} nudos, ${M.frames} elementos.`); renderWS('C');
   }catch(e){ err(e, 'No se pudo cargar el modelo'); }
 }
@@ -103,7 +104,7 @@ function paneAnexoC(){
     const nRes = M.fuerzas?.n ? `<span class="tab-n">${M.fuerzas.grupos.length}</span>` : '<span class="tab-n vacio">sin datos</span>';
     h += `<div class="tabs" role="tablist" style="margin-top:4px"><button type="button" role="tab" data-tabc="modelo" class="${tabC === 'modelo' ? 'on' : ''}">Información del modelo</button><button type="button" role="tab" data-tabc="res" class="${tabC === 'res' ? 'on' : ''}">Resultados ${nRes}${C.der?.res?.ok ? ` <span class="pill ${C.der.res.cumple ? 'ok' : 'no'}">derivas ${C.der.res.cumple ? '✓' : '✗'}</span>` : ''}</button></div>
       <div data-tc="modelo" ${tabC === 'modelo' ? '' : 'hidden'}>`;
-    h += `<div class="card"><div class="ct">Revisión con los Anexos A y B <span class="pill gray">solo en pantalla</span></div><div id="revC"></div></div>`;
+    h += `<div class="card"><div class="ct">Revisión con ${S.m.tipo === 'concreto' ? 'el Anexo B y las combinaciones' : 'los Anexos A y B'} <span class="pill gray">solo en pantalla</span></div><div id="revC"></div></div>`;
     const mat = M.materiales;
     h += `<div class="card"><div class="ct">C-1 Propiedades de materiales</div>${tabla(['Material','Tipo','γ [kN/m³]','E [MPa]','ν','Fy [MPa]','Fu [MPa]'],
         mat.map(m => [esc(m.n), esc(m.tipo), fx(m.gamma,2), fx(m.E,0), m.nu == null ? '—' : fx(m.nu,2), m.Fy ? fx(m.Fy,0) : '—', m.Fu ? fx(m.Fu,0) : '—']))}</div>`;
@@ -123,8 +124,8 @@ function paneAnexoC(){
         ${tabla(['Sección','Tipo','Material','Elementos','Longitud total [m]','Peso [kN]','¿Suma al peso propio?'], M.secciones.map(s => [esc(s.s), esc(s.tipo), esc(s.mat), String(s.n), fx(s.L,2), s.area ? fx(s.kN,2) : '—',
           `<label class="chk"><input type="checkbox" data-sp="${esc(s.s)}" ${ex.has(s.s) ? '' : 'checked'} ${ro_}/> ${ex.has(s.s) ? 'No' : 'Sí'}</label>`]))}
         <div class="wtot"><span>Peso propio del modelo</span><span>${fx(pp,2)} kN (${fx(pp*1000/AnexoA.G,0)} kg)</span></div>
-        <div class="hint" style="margin-top:6px">Peso = área de la sección × longitud × peso unitario del material. Los rieles se quitan por defecto porque su peso ya está en las cargas del Anexo A.${M.secciones.some(s => s.sinLong) ? ' <b>El archivo no trae la tabla de conectividad: no se pudo calcular la longitud.</b>' : ''}</div>
-        ${esIng() && bOn ? `<button class="btn sm grn" type="button" id="aB" style="margin-top:8px">➜ Usar este peso en el Anexo B (bloque ②)</button>` : ''}</div>`;
+        <div class="hint" style="margin-top:6px">Peso = área de la sección × longitud × peso unitario del material. ${S.m.tipo === 'concreto' ? 'El peso por nivel que entra en el peso sísmico está en el Anexo A, pestaña «Peso propio del modelo».' : 'Los rieles se quitan por defecto porque su peso ya está en las cargas del Anexo A.'}${M.secciones.some(s => s.sinLong) ? ' <b>El archivo no trae la tabla de conectividad: no se pudo calcular la longitud.</b>' : ''}</div>
+        ${esIng() && bOn && S.m.tipo !== 'concreto' ? `<button class="btn sm grn" type="button" id="aB" style="margin-top:8px">➜ Usar este peso en el Anexo B (bloque ②)</button>` : ''}</div>`;
     const cg = (rows) => tabla(['Patrón','Dirección','Carga','Elementos','Cuáles'], rows);
     h += `<div class="card"><div class="ct">C-6 Cargas asignadas a los elementos</div>
         <h4 class="sub">Distribuidas</h4>${M.dist.length ? cg(M.dist.map(d => [esc(d.pat), esc(dirTxt(d)), `${fx(d.a,3)}${d.b !== d.a ? ' → ' + fx(d.b,3) : ''} kN/m`, String(d.n), `<span class="ids">${esc(d.ids)}</span>`])) : '<p class="muted">No hay.</p>'}
@@ -170,16 +171,16 @@ function paneAnexoC(){
 
 function pintarRevC(){
   const C = datosC(), el = $('#revC'); if(!el) return;
-  const A = datosA(), RA = AnexoA.calcular(A), bOn = S.m.anexos?.B && S.m.anexos.B.aplica !== false;
+  const esCon = S.m.tipo === 'concreto', RA = esCon ? null : AnexoA.calcular(datosA()), bOn = S.m.anexos?.B && S.m.anexos.B.aplica !== false;
   const RB = bOn ? calcB() : null;
   const K = S.m.anexos?.K, CB = K && typeof Combos !== 'undefined' ? Combos.calcular(K, bOn).activas : null;
-  const filas = AnexoC.revisar(C.modelo, RA, RB, CB, K?.dosSis ? [K.sisR, K.sisY] : K?.sisR);
+  const filas = AnexoC.revisar(C.modelo, RA, RB, CB, esCon ? null : K?.dosSis ? [K.sisR, K.sisY] : K?.sisR).filter(f => !esCon || f.grupo !== 'Cargas sin referencia');
   const n = k => filas.filter(f => f.estado === k).length;
   const ic = { ok:'✓', no:'✗', info:'!' };
   const grupos = [...new Set(filas.map(f => f.grupo))];
   el.innerHTML = `<div class="rev-res">${pill('ok', n('ok') + ' coinciden')} ${n('no') ? pill('no', n('no') + ' no coinciden') : ''} ${n('info') ? pill('pend', n('info') + ' para revisar') : ''}</div>
     ${grupos.map(g => `<h4 class="sub">${esc(g)}</h4><ul class="rev">${filas.filter(f => f.grupo === g).map(f => `<li class="${f.estado}"><span class="ri">${ic[f.estado]}</span><span>${esc(f.txt)}</span></li>`).join('')}</ul>`).join('')}
-    <div class="hint" style="margin-top:6px">Compara las cargas del modelo con las del Anexo A (tolerancia 3 %) y las fuerzas sísmicas con la FHE del Anexo B. ${bOn ? '' : 'El Anexo B no aplica o no tiene datos: no se revisa el sismo.'}</div>`;
+    <div class="hint" style="margin-top:6px">${esCon ? 'Revisa el peso propio, las combinaciones del paso «Combinaciones» y que la suma de las fuerzas sísmicas y los momentos torsores de todos los niveles coincida con el Anexo B (tolerancia 3 %).' : 'Compara las cargas del modelo con las del Anexo A (tolerancia 3 %) y las fuerzas sísmicas con la FHE del Anexo B.'} ${bOn ? '' : 'El Anexo B no aplica o no tiene datos: no se revisa el sismo.'}</div>`;
 }
 
 // ═══ Páginas imprimibles del Anexo C ═══
@@ -206,7 +207,7 @@ function anexoCPrintHTML(C, M, K, url){
   const ex = new Set(sinPesoC(C)), pp = AnexoC.pesoPropio(M, [...ex]);
   const secs = M.secciones;
   return `<div class="ax"><section>
-    <div class="ax-hd"><div class="ax-t">ANEXO ${L} - MODELO EN ${esc(swNom().toUpperCase())}</div><div class="ax-n">Datos ingresados al software</div><div class="ax-n2">Diseño de elementos metálicos</div>
+    <div class="ax-hd"><div class="ax-t">ANEXO ${L} - MODELO EN ${esc(swNom().toUpperCase())}</div><div class="ax-n">Datos ingresados al software</div><div class="ax-n2">${S.m.tipo === 'concreto' ? 'Pórtico de concreto reforzado' : 'Diseño de elementos metálicos'}</div>
       <table class="ax-id"><tr><td><b>Proyecto:</b></td><td>${esc(f.proyecto||m.titulo||'')}</td><td><b>Ingeniero:</b></td><td>${esc((c.nombre_firma||'').replace(/^ING\.\s*/,''))}</td></tr>
       <tr><td><b>Proyecto No.:</b></td><td>${esc(m.consecutivo)}</td><td><b>Fecha:</b></td><td>${esc(fecha)}</td></tr></table></div>
     <h3>${L}-1 Propiedades de materiales</h3>
@@ -293,7 +294,52 @@ function fuerzasPrintHTML(Fz, tb){
 // Δ = √(U1² + U2²) de la envolvente sísmica sin reducir (A.6.3.1); deriva = Δ / h (estructura de un nivel, base empotrada) ≤ 1 % h (Tabla A.6.4-1)
 function datosDer(C){ C.der = C.der || { nudos:'', casoX:'', casoY:'', h:'', res:null }; return C.der; }
 function alturaDer(C){ const d = datosDer(C), an = S.m.anexos || {}; return parseFloat(d.h) > 0 ? parseFloat(d.h) : parseFloat(an.B?.h) > 0 ? parseFloat(an.B.h) : parseFloat(an.A?.viento?.Hr) || 0; }
+// Derivas de varios pisos (concreto, 29-dic): piso por piso, todos los nudos, con los niveles del avalúo
+function derivasConHTML(C, M){
+  const d = datosDer(C), ro_ = esIng() ? '' : 'disabled', casos = M?.desp?.casos || [], K = S.m.anexos?.K || {};
+  const defX = casos.find(c => c === (K.nomEX || '100% X 30% Y')) || '', defY = casos.find(c => c === (K.nomEY || '30% X 100% Y')) || '';
+  const selC = (k, def) => casos.length ? `<select data-der="${k}" ${ro_}>${['', ...casos].map(c => `<option value="${esc(c)}" ${(d[k] || def) === c ? 'selected' : ''}>${c ? esc(c) : '— escoge —'}</option>`).join('')}</select>` : `<input data-der="${k}" value="${esc(d[k] || '')}" placeholder="${esc(def || 'envolvente')}" ${ro_}/>`;
+  const r = d.res?.multi ? d.res : null, niv = (S.m.anexos?.CA?.niv || []).filter(v => parseFloat(v.z) > 0).sort((a, b) => parseFloat(b.z) - parseFloat(a.z));
+  const tabDir = dir => { const x = r?.[dir]; if(!x) return '';
+    return `<div class="tor-dir"><b>Sismo sentido ${dir}</b> <span class="hint">(caso ${esc(x.caso)})</span>
+      ${tabla(['Piso', 'hpi [m]', 'Nudo que controla', 'ΔU1 [mm]', 'ΔU2 [mm]', 'Δ [mm]', 'Deriva Δ/hpi', '≤ 1 %'], x.pisos.map(p => [esc(p.n), fx(p.h,2),
+        p.sinNudos ? '<span class="hint">sin nudos en esa cota</span>' : `${esc(p.j)}${p.jb ? ' − ' + esc(p.jb) : ' (base)'}${p.eje ? `<br/><small>${esc(p.eje)}</small>` : ''}<br/><small class="hint">${p.nJ} nudos revisados</small>`,
+        fx(p.dU1 * 1000, 2), fx(p.dU2 * 1000, 2), fx(p.D * 1000, 2), fx(p.der * 100, 3) + ' %', p.der <= 0.01 ? pill('ok', 'Cumple') : pill('no', 'No cumple')]))}</div>`; };
+  const sug = r?.ok && !r.cumple && typeof bulbHTML === 'function' ? bulbHTML({ tit:'deriva', por:`La deriva máxima es ${fx(r.max * 100, 2)} % de la altura del piso y el límite es 1 %: la estructura es muy flexible lateralmente.`,
+    ops:[{ t:'Aumentar la sección de las columnas del piso que no cumple (sobre todo en el sentido que falla) y volver a correr el modelo.' }, { t:'Aumentar la altura de las vigas de ese sentido: el pórtico gana rigidez lateral.' }, { t:'Agregar muros estructurales o pórticos en el sentido que no cumple.' }, { t:'Confirmar que el caso usado sea la envolvente de las fuerzas sísmicas sin dividir por R.' }] }) : '';
+  return `<div class="card"><div class="ct"><span>C-8 Derivas por piso (A.6)</span>${r?.ok ? (r.cumple ? pill('ok', `Cumple · máx ${fx(r.max * 100, 2)} %`) : pill('no', `No cumple · máx ${fx(r.max * 100, 2)} %`)) : pill('pend', 'Sin revisar')}</div>
+    <p class="hint" style="margin-bottom:8px">Revísalas antes de diseñar: si no cumplen, hay que cambiar el modelo. En cada piso la app toma todos los nudos del nivel, busca el nudo de la misma planta en el nivel de abajo y calcula Δ = √(ΔU1² + ΔU2²) con la envolvente sísmica <b>sin dividir por R</b>; la deriva Δ/hpi no puede pasar del 1 % (Tabla A.6.4-1). Se muestra el nudo que controla en cada piso.</p>
+    <div class="hint" style="margin-bottom:6px">Niveles (del Anexo A): ${niv.length ? niv.map(v => `${esc(v.n)} +${fx(parseFloat(v.z),2)} m`).join(' · ') : 'sin niveles en el avalúo; se toman las cotas del modelo con 3 o más nudos, separadas 2 m o más'}.</div>
+    <div class="fg g4"><div class="f span2"><label>Caso para el sentido X</label>${selC('casoX', defX)}</div><div class="f span2"><label>Caso para el sentido Y</label>${selC('casoY', defY)}</div></div>
+    ${!casos.length ? `<div class="note amber"><b>El archivo del modelo no trae desplazamientos.</b> Al exportar marca también <b>Analysis Results → Joint Output → Displacements</b> con las envolventes de sismo, y usa «Reemplazar» arriba.</div>` : ''}
+    ${esIng() ? '<button class="btn sm pri" type="button" id="derCalc" style="margin-top:8px">⚙ Revisar derivas</button>' : ''}
+    ${r?.ok ? `<div class="tor-res">${tabDir('X')}${tabDir('Y')}</div>
+      <div class="wtot" style="${r.cumple ? '' : 'background:#b91c1c'}"><span>Deriva máxima${sug}</span><span>${fx(r.max * 100, 3)} % ${r.cumple ? '≤' : '>'} 1.00 % — ${r.cumple ? 'CUMPLE' : 'NO CUMPLE'}</span></div>
+      <div class="hint">Calculado el ${esc(new Date(r.fecha).toLocaleString('es-CO', { dateStyle:'medium', timeStyle:'short' }))}${r.archivo !== C.archivo?.fecha ? ' · <b>el modelo cambió después: vuelve a revisar</b>' : ''}</div>` : ''}
+    ${d.res?.error ? `<div class="note amber" style="margin-top:8px">${esc(d.res.error)}</div>` : ''}</div>`;
+}
+function activarDerivasCon(C, M){
+  const d = datosDer(C), K = S.m.anexos?.K || {};
+  $$('[data-der]').forEach(i => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { d[i.dataset.der] = i.value; guardarMemoria(); }));
+  const b = $('#derCalc'); if(!b) return;
+  b.onclick = async () => {
+    const casos = M?.desp?.casos || [];
+    const cX = d.casoX || casos.find(c => c === (K.nomEX || '100% X 30% Y')), cY = d.casoY || casos.find(c => c === (K.nomEY || '30% X 100% Y'));
+    if(!cX || !cY) return toast('Escoge el caso de cada sentido.', 3500);
+    try{
+      toast('Calculando derivas por piso…', 15000);
+      const txt = await textoModelo(C), niv = (S.m.anexos?.CA?.niv || []).map(v => ({ n:v.n, z:v.z }));
+      const R = AnexoC.derivasPisos(txt, niv, { X:cX, Y:cY }); if(R.error) throw new Error(R.error);
+      let G = null; try{ G = AnexoC.ejesDe(AnexoC.leer(txt)); }catch(e){}
+      for(const k of ['X', 'Y']) for(const p of R[k].pisos) if(G && p.j && R.J[p.j]) p.eje = AnexoC.ubicar(G, R.J[p.j]);
+      d.casoX = R.X.caso; d.casoY = R.Y.caso;
+      d.res = { ok:true, multi:true, X:R.X, Y:R.Y, max:R.max, cumple:R.max <= 0.01, fecha:new Date().toISOString(), archivo:C.archivo?.fecha };
+      guardarMemoria(); toast(R.max <= 0.01 ? 'Derivas revisadas: cumplen en todos los pisos.' : 'Las derivas NO cumplen en algún piso.', 4000); paneAnexoC();
+    }catch(e){ d.res = { error:e.message }; guardarMemoria(); paneAnexoC(); }
+  };
+}
 function derivasCardHTML(C, M){
+  if(S.m.tipo === 'concreto') return derivasConHTML(C, M);
   const d = datosDer(C), ro_ = esIng() ? '' : 'disabled', casos = M?.desp?.casos || [], K = S.m.anexos?.K || {};
   const defX = casos.find(c => c === (K.nomEX || '100% X 30% Y')) || '', defY = casos.find(c => c === (K.nomEY || '30% X 100% Y')) || '';
   const selC = (k, def) => casos.length ? `<select data-der="${k}" ${ro_}>${['', ...casos].map(c => `<option value="${esc(c)}" ${(d[k] || def) === c ? 'selected' : ''}>${c ? esc(c) : '— escoge —'}</option>`).join('')}</select>` : `<input data-der="${k}" value="${esc(d[k] || '')}" placeholder="${esc(def || 'envolvente')}" ${ro_}/>`;
@@ -319,6 +365,7 @@ function derivasCardHTML(C, M){
 }
 function activarDerivas(C, M){
   if(!esIng()) return;
+  if(S.m.tipo === 'concreto') return activarDerivasCon(C, M);
   const d = datosDer(C), K = S.m.anexos?.K || {};
   $$('[data-der]').forEach(i => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { d[i.dataset.der] = i.value; guardarMemoria(); }));
   const b = $('#derCalc'); if(!b) return;
@@ -351,6 +398,11 @@ function activarDerivas(C, M){
 // Para el PDF del Anexo C
 function derivasPrintHTML(C, L, tb){
   const r = C.der?.res; if(!r?.ok) return '';
+  if(r.multi){ const filas = ['X', 'Y'].flatMap(dir => r[dir].pisos.map(p => [dir, esc(p.n), fx(p.h,2), p.sinNudos ? '—' : esc(p.j) + (p.jb ? ' − ' + esc(p.jb) : ' (base)') + (p.eje ? ` (${esc(p.eje)})` : ''),
+      fx(p.dU1 * 1000, 2), fx(p.dU2 * 1000, 2), fx(p.D * 1000, 2), fx(p.der * 100, 3) + ' %', p.der <= 0.01 ? 'Cumple' : '<b>No cumple</b>']));
+    return `<section class="ax-cont"><h3>${L}-8 Derivas por piso (NSR-10 A.6)</h3><p>Desplazamientos de la envolvente de las fuerzas sísmicas sin dividir por R (casos ${esc(r.X.caso)} y ${esc(r.Y.caso)}). En cada piso se revisan todos los nudos del nivel con el nudo de la misma planta en el nivel de abajo: Δ = √(ΔU1² + ΔU2²) (A.6.3.1) y la deriva Δ/hpi no puede pasar del 1.0 % (Tabla A.6.4-1). Se presenta el nudo que controla en cada piso.</p>
+      ${tb(['Sentido','Piso','hpi [m]','Nudos','ΔU1 [mm]','ΔU2 [mm]','Δ [mm]','Deriva','≤ 1 %'], filas)}
+      <div class="ax-box">Deriva máxima = ${fx(r.max * 100, 3)} % — ${r.cumple ? 'CUMPLE' : 'NO CUMPLE'}</div></section>`; }
   const filas = ['X', 'Y'].flatMap(dir => r[dir].n.map(n => [dir, esc(r[dir].caso), esc(n.j) + (n.eje ? ` (${esc(n.eje)})` : ''), fx(n.U1 * 1000, 2), fx(n.U2 * 1000, 2), fx(n.D * 1000, 2), fx(n.der * 100, 3) + ' %', n.der <= 0.01 ? 'Cumple' : '<b>No cumple</b>']));
   return `<section class="ax-cont"><h3>${L}-8 Derivas (NSR-10 A.6)</h3><p>Desplazamientos de la envolvente de las fuerzas sísmicas sin dividir por R. Para una estructura de un nivel la deriva es Δ/h, con Δ = √(U1² + U2²) (A.6.3.1) y h = ${fx(r.h, 2)} m; el límite es 1.0 % de h (Tabla A.6.4-1).</p>
     ${tb(['Sentido','Caso','Nudo','U1 [mm]','U2 [mm]','Δ [mm]','Deriva','≤ 1 %'], filas)}

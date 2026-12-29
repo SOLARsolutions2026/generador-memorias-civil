@@ -136,6 +136,8 @@ function calcular(B, A, RA, NIV){
   const dimX = num(B.dimX) > 0 ? num(B.dimX) : num(v.L), dimY = num(B.dimY) > 0 ? num(B.dimY) : num(v.W), e = num(B.excent, 0.05);
   const MtX = tx.Vs * e * dimY, MtY = ty.Vs * e * dimX;   // fuerza en X → brazo en Y; fuerza en Y → brazo en X
   if(multi){ tx.dist = distribuir(niv, B, tx, true, dimX, dimY, e); ty.dist = distribuir(niv, B, ty, false, dimX, dimY, e); }
+  // con varios pisos el momento torsor total es la suma de los de cada nivel (para la revisión del Anexo C)
+  const MtXm = multi ? tx.dist.filas.reduce((s, f) => s + f.Mt, 0) : MtX, MtYm = multi ? ty.dist.filas.reduce((s, f) => s + f.Mt, 0) : MtY;
   // Comparación con el análisis modal de SAP2000 (A.4.2.1 y A.5.4.5)
   const pct = B.irregular ? 0.90 : 0.80;
   const modal = [['X', tx, num(B.Vtx)], ['Y', ty, num(B.Vty)]].map(([dir, t, Vt]) => {
@@ -146,7 +148,7 @@ function calcular(B, A, RA, NIV){
   const Tmax = Math.max(6, p.TL * 1.15), pts = [];
   if(Aa > 0 && Av > 0) for(let t = 0; t <= Tmax + 1e-9; t += Tmax / 240) pts.push([t, Sa(t, p)]);
   return { ok: !faltan.length, faltan, multi, niv, p, FaT, FvT, sis, h, hA, Ta, Cu, CuTa, tx, ty, areaAuto, area, cargas, wArea, Wcargas, perfiles, Wprop, otras, Wotras, W,
-    dimX, dimY, e, MtX, MtY, modal, pct, pts, Tmax };
+    dimX, dimY, e, MtX:MtXm, MtY:MtYm, modal, pct, pts, Tmax };
 }
 
 const api = { foto, mismaFoto, G, PERFILES, clave, FA, FV, IMP, GRUPOS, SUELOS, SISTEMAS, defaults, calcular, distribuir, Sa, kExp, interp, num };

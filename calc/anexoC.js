@@ -178,6 +178,39 @@ function desplazamientos(texto){
   return { mapa:out, casos, n:Object.keys(out).length, tablas:Object.keys(T), conResultados:Object.keys(T).filter(n => /DISPLACEMENT|REACTION|FORCES|MODAL|RESULT/.test(n)) };
 }
 
+/* Derivas de varios pisos (29-dic, pórtico de concreto; NSR-10 A.6.3.1): para cada piso y cada nudo del nivel de arriba se busca
+   el nudo de la misma planta (x, y a 2 cm) en el nivel de abajo; Δ = √((U1a − U1b)² + (U2a − U2b)²) y deriva = Δ / hpi.
+   En la base, si no hay nudo debajo, se toma desplazamiento 0 (apoyo). niveles = [{ n, z }] con z sobre la base (del avalúo);
+   sin niveles se toman las cotas con 3 o más nudos separadas 2 m o más. Las cotas del modelo se miden desde el nudo más bajo. */
+function derivasPisos(texto, niveles, casos){
+  const T = leer(texto), D = desplazamientos(texto), J = {};
+  for(const r of T['JOINT COORDINATES'] || []) J[String(r.Joint).trim()] = [num(r.GlobalX ?? r.XorR), num(r.GlobalY ?? r.Y), num(r.GlobalZ ?? r.Z)];
+  const ids = Object.keys(J); if(!ids.length) return { error:'El archivo no trae la tabla «JOINT COORDINATES».' };
+  if(!D.n) return { error:'El archivo no trae desplazamientos. Al exportar marca Analysis Results → Joint Output → Displacements con las envolventes de sismo.' };
+  const z0 = Math.min(...ids.map(j => J[j][2])), tol = 0.10;
+  let niv = (niveles || []).filter(v => num(v.z) > 0).map(v => ({ n:v.n, z:num(v.z) })).sort((a, b) => a.z - b.z);
+  if(!niv.length){ const cnt = {}; ids.forEach(j => { const z = Math.round((J[j][2] - z0) * 100) / 100; if(z > tol) cnt[z] = (cnt[z] || 0) + 1; });
+    // solo cotas con 3 o más nudos y a 2 m o más de la anterior (las cubiertas inclinadas dan muchas cotas muy juntas)
+    let ult = 0; niv = Object.keys(cnt).filter(z => cnt[z] >= 3).map(Number).sort((a, b) => a - b).filter(z => { if(z - ult < 2) return false; ult = z; return true; })
+      .map((z, i) => ({ n:`Nivel ${i + 2}`, z })); }
+  if(!niv.length) return { error:'No se encontraron niveles con nudos.' };
+  const cotas = [{ n:'Base', z:0 }, ...niv];
+  const nivDe = j => { const z = J[j][2] - z0; return cotas.findIndex(c => Math.abs(c.z - z) <= tol); };
+  const xy = j => `${Math.round(J[j][0] / 0.02)}|${Math.round(J[j][1] / 0.02)}`;
+  const por = cotas.map(() => ({})); ids.forEach(j => { const i = nivDe(j); if(i >= 0) por[i][xy(j)] = j; });
+  const nor = t => String(t).toLowerCase().replace(/\s+/g, ' ').trim();
+  const dir = c0 => { const caso = D.casos.find(c => nor(c) === nor(c0)); if(!caso) throw new Error(`No encuentro el caso «${c0}». Casos en el archivo: ${D.casos.join(' · ')}.`);
+    const U = j => D.mapa[`${j}|${caso}`], pisos = [];
+    for(let i = 1; i < cotas.length; i++){ const h = cotas[i].z - cotas[i - 1].z; let m = null, n = 0;
+      for(const [k, j] of Object.entries(por[i])){ const a = U(j); if(!a) continue; const jb = por[i - 1][k], b = jb ? U(jb) : (i === 1 ? { U1:0, U2:0 } : null); if(!b) continue;
+        const dU1 = a.U1 - b.U1, dU2 = a.U2 - b.U2, Dd = Math.hypot(dU1, dU2), der = h > 0 ? Dd / h : 0; n++;
+        if(!m || der > m.der) m = { j, jb:jb || '', dU1, dU2, D:Dd, der }; }
+      pisos.push({ n:cotas[i].n, z:cotas[i].z, h, nJ:n, ...(m || { der:0, D:0, dU1:0, dU2:0, j:'', jb:'' }), sinNudos:!m }); }
+    return { caso, pisos:pisos.reverse(), max:Math.max(0, ...pisos.map(p => p.der)) }; };
+  try{ const X = dir(casos.X), Y = dir(casos.Y); return { ok:true, X, Y, max:Math.max(X.max, Y.max), J }; }
+  catch(e){ return { error:e.message }; }
+}
+
 // ─── 4. Peso propio del modelo (sin los rieles, que ya están en el Anexo A) ───
 function pesoPropio(M, sinPeso){
   if(!M?.ok) return 0;
@@ -471,6 +504,6 @@ function ubicarTramo(G, a, b){
   return `${ln ? (ln.on ? `Eje ${ln.on}` : `Entre ejes ${ln.a ?? ln.de} y ${ln.b ?? ln.de}`) : ''}${p0 && p1 ? `, de ${extr(p0)} a ${extr(p1)}` : ''}`;
 }
 
-const api = { ejesDe, ubicar, ubicarTramo, reacciones, filasGrupos, topologia, fuerzas, desplazamientos, leer, analizar, completas, pesoPropio, revisar, rangos, categoria, NOM_CAT };
+const api = { derivasPisos, ejesDe, ubicar, ubicarTramo, reacciones, filasGrupos, topologia, fuerzas, desplazamientos, leer, analizar, completas, pesoPropio, revisar, rangos, categoria, NOM_CAT };
 if(typeof module !== 'undefined') module.exports = api; else root.AnexoC = api;
 })(typeof window !== 'undefined' ? window : globalThis);
