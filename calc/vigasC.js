@@ -408,6 +408,62 @@ function leerVigas(texto, op = {}){
   return { vigas, nVigasF:vigasF.length, otrasF:fr.filter(f => f.fn === 'viga' && !rect(f.s)).length, casos, hayFuerzas:!!(T['ELEMENT FORCES - FRAMES'] || []).length, hayEjes:!!G };
 }
 
-const api = { BAR, BAR_LONG, parseBarras, txtBarras, flexion, asReq, asMin, Vc0, cortanteZona, redondearS, disenarViga, proponer, leerVigas, sisDe, beta1 };
+
+// ─── Viga de amarre de la cimentación (C.15.13; aprobada por Amo 29-dic) ───
+// o = { b, h, rec, fc, fy, est, ramas, sup, inf, s (mm, vacío = auto), L (m), Aa, sis, Pu (kN, columna más cargada sin cargas transitorias), e (m, 0 = amarre), PuE (kN, columna excéntrica) }
+function amarre(o){
+  const b = num(o.b), h = num(o.h), fc = num(o.fc) || 21, fy = num(o.fy) || 420, rec = numO(o.rec) ?? 40, L = num(o.L);
+  const est = BAR[o.est] ? o.est : '#3', de = BAR[est][0], ramas = Math.max(2, Math.round(num(o.ramas) || 2)), Av = ramas * BAR[est][1];
+  if(!(b > 0 && h > 0 && L > 0)) return { ok:false, err:'Faltan b, h y la luz de la viga.' };
+  const SUP = parseBarras(o.sup), INF = parseBarras(o.inf); if(SUP.err || INF.err) return { ok:false, err:SUP.err || INF.err };
+  const sec = { b, h, fc, fy, rec, de }, chk = [], add = (g, t, dem, cap, ok, x) => chk.push({ g, t, dem, cap, ok, ...(x || {}) });
+  const Ag = b * h, Ast = SUP.As + INF.As, sis = o.sis || '';
+  // fuerzas
+  const Pu = num(o.Pu), T = 0.25 * num(o.Aa) * Pu;                                  // C.15.13.1 (A.3.6.4.2)
+  const wu = 1.2 * 24 * b * h / 1e6, Mg = wu * L * L / 8, Vg = wu * L / 2;             // peso propio
+  const e = num(o.e), PuE = num(o.PuE) || Pu, cen = e > 0;
+  const Mc = cen ? PuE * e : 0, Vc_ = cen ? Mc / Math.max(0.1, L - e) : 0;           // viga centradora: momento por la excentricidad (tensión arriba)
+  const MuSup = cen ? Mc : 0, MuInf = Mg, Vu = Vc_ + Vg;
+  // flexión con la fuerza de tensión: T/φTn + Mu/φMn ≤ 1 (lado seguro); compresión ≤ φPn,máx
+  const fS = flexion(sec, SUP, INF), fI = flexion(sec, INF, SUP), phiTn = 0.9 * fy * Ast / 1000;
+  const r = (Mu, F) => (Mu > 0 ? Mu / Math.max(F.phiMn, 1e-6) : 0) + T / Math.max(phiTn, 1e-6);
+  const rS = r(MuSup, fS), rI = r(MuInf, fI);
+  add('flex', `Flexión arriba${cen ? ' (Mu = Pu·e)' : ''} + tensión 0.25·Aa·Pu`, MuSup, fS.phiMn, rS <= 1 + 1e-9, { ratio:rS, u:'kN·m', ref:'C.15.13.1 / C.10.3' });
+  add('flex', 'Flexión abajo (peso propio) + tensión 0.25·Aa·Pu', MuInf, fI.phiMn, rI <= 1 + 1e-9, { ratio:rI, u:'kN·m', ref:'C.15.13.1 / C.10.3' });
+  const Po = (0.85 * fc * (Ag - Ast) + fy * Ast) / 1000, phiPn = 0.65 * 0.80 * Po;
+  add('flex', 'Compresión 0.25·Aa·Pu ≤ φPn,máx', T, phiPn, T <= phiPn, { ratio:T / phiPn, u:'kN', ref:'C.10.3.6' });
+  if(cen){ const Am = asMin(b, fS.d, fc, fy); add('flex', 'Acero mínimo arriba', Am, SUP.As, SUP.As >= Am - 1e-6, { u:'mm²', fmt:0, ref:'C.10.5.1' }); }
+  // cortante: Vc con la tensión (C.11.2.2.3), estribos cerrados en toda la viga
+  const d = Math.max(fS.d || 0, fI.d || 0) || (h - rec - de - 8), sq = Math.sqrt(fc);
+  const VcN = Math.max(0, 0.17 * (1 - 0.29 * T * 1000 / Ag) * sq * b * d / 1000);
+  const Vs = Math.max(0, Vu / 0.75 - VcN), sCort = Vs > 0 ? Av * fy * d / (Vs * 1000) : Infinity;
+  const sReg = Math.min(Math.min(b, h) / 2, 300), sMaxC = Vs > 0.33 * sq * b * d / 1000 ? Math.min(d / 4, 300) : Math.min(d / 2, 600);
+  const sCalc = Math.min(sCort, sReg, sMaxC);
+  const s = numO(o.s) ?? Math.max(50, Math.floor(sCalc / 25 + 1e-9) * 25);
+  const phiVn = 0.75 * (VcN + Math.min(Av * fy * d / s / 1000, 0.66 * sq * b * d / 1000)), rV = Vu / phiVn;
+  add('cort', 'Cortante', Vu, phiVn, rV <= 1 + 1e-9, { ratio:rV, u:'kN', ref:'C.11' });
+  add('cort', 'Separación de estribos ≤ menor dimensión/2 y 300 mm', s, sReg, s <= sReg + 0.5, { u:'mm', fmt:0, inv:true, ref:'C.15.13.4' });
+  add('cort', 'Separación máxima por cortante', s, sMaxC, s <= sMaxC + 0.5, { u:'mm', fmt:0, inv:true, ref:'C.11.4.5' });
+  // dimensiones mínimas y barras continuas
+  const div = sis === 'DES' ? 20 : sis === 'DMO' ? 30 : 40, dMin = L * 1000 / div;
+  add('dim', `Lado mayor ≥ luz/${div}`, dMin, Math.max(b, h), Math.max(b, h) >= dMin - 0.5, { u:'mm', fmt:0, ref:'C.15.13.3.1' });
+  const n1 = L_ => L_.capas[0]?.reduce((a, g) => a + g.n, 0) || 0;
+  add('dim', 'Al menos 2 barras continuas arriba y abajo', 2, Math.min(n1(SUP), n1(INF)), n1(SUP) >= 2 && n1(INF) >= 2, { u:'barras', fmt:0, ref:'C.15.13.2' });
+  const sepS = separacion(SUP, b, rec, de), sepI = separacion(INF, b, rec, de), lib = Math.min(sepS.libre ?? 999, sepI.libre ?? 999), libMin = Math.max(25, SUP.dbMax, INF.dbMax);
+  if(lib < 999) add('dim', 'Separación libre entre barras', libMin, lib, lib >= libMin - 0.5, { u:'mm', fmt:0, ref:'C.7.6.1' });
+  const ratio = Math.max(rS, rI, T / phiPn, rV), malos = chk.filter(c => !c.ok);
+  return { ok:true, b, h, L, T, Pu, wu, Mg, Vg, e, PuE, Mc, Vu, cen, MuSup, MuInf, fS, fI, phiTn, Po, phiPn, d, VcN, s, sCalc, sReg, phiVn, dMin, div, chk, ratio, cumple:!malos.length, malos:malos.length };
+}
+function proponerAmarre(o){
+  const base = { ...o, s:'' };
+  for(const k of ['#4', '#5', '#6', '#7']) for(let ns = 2; ns <= 5; ns++) for(let ni = 2; ni <= ns; ni++){
+    const P = { ...base, sup:`${ns}${k}`, inf:`${ni}${k}` }; const R = amarre(P); if(!R.ok) continue;
+    if(R.chk.filter(c => c.g === 'flex' || c.t.startsWith('Separación libre')).every(c => c.ok)){
+      for(const est of ['#3', '#4']){ const R2 = amarre({ ...P, est }); if(R2.cumple || est === '#4') return { sup:P.sup, inf:P.inf, est, s:'', cumple:R2.cumple }; } }
+  }
+  return null;
+}
+
+const api = { amarre, proponerAmarre, BAR, BAR_LONG, parseBarras, txtBarras, flexion, asReq, asMin, Vc0, cortanteZona, redondearS, disenarViga, proponer, leerVigas, sisDe, beta1 };
 if(typeof module !== 'undefined') module.exports = api; else root.VigasC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

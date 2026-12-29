@@ -998,3 +998,5 @@ details.ca-det{margin:8px 0}details.ca-det summary{cursor:pointer;font-size:12.5
 .cs-be{fill:#d85a30}.cs-bi{fill:#378add}
 .pm-ax{stroke:#c7ccd4}.pm-pt{fill:#d85a30;opacity:.55}.pm-pt.on{opacity:1;stroke:#712b13;stroke-width:1.2}
 tr.cl-gob td{background:#fff8ec}
+/* Vigas de amarre (29-dic) */
+.va-z{fill:#eef2f7;stroke:#7a8699}.va-c{fill:#b4b2a9}.va-v{fill:#e6f1fb;stroke:#378add}

@@ -23,10 +23,10 @@ function calcVC(X, v){
 function estadoVigasC(){   // estado del Anexo D de concreto: vigas + zapatas, metálicos y pedestales
   const X = S.m.anexos?.DC, D = S.m.anexos?.D, C = S.m.anexos?.C;
   const otros = [...(D?.met || []), ...(D?.zap || []), ...(D?.ped || [])], vig = X?.vigas || [];
-  const cl = typeof estadoColumnas === 'function' ? estadoColumnas() : null;
-  if(!vig.length && !otros.length && cl == null) return '';
+  const cl = typeof estadoColumnas === 'function' ? estadoColumnas() : null, am = typeof estadoAmarres === 'function' ? estadoAmarres() : null;
+  if(!vig.length && !otros.length && cl == null && am == null) return '';
   const okV = vig.every(v => v.res?.ok && v.res.cumple) && (!vig.length || !C?.archivo || C.archivo.fecha === X.archivo);
-  return okV && cl !== false && otros.every(e => e.res?.ok && e.res.cumple) ? 'ok' : 'wip';
+  return okV && cl !== false && am !== false && otros.every(e => e.res?.ok && e.res.cumple) ? 'ok' : 'wip';
 }
 
 // ─── Leer las vigas del modelo del Anexo C ───
