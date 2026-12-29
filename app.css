@@ -951,3 +951,10 @@ th.n{text-align:right}
 .ca-mb{white-space:nowrap;width:100%;padding:4px 6px}
 .ca-mrow td{background:#f8fafc}
 .ca-mu{padding:6px 4px}.ca-mu table{margin:6px 0}
+
+.ca-zd col.d1{width:20%}.ca-zd col.d2{width:11%}.ca-zd col.d3{width:12%}.ca-zd col.d4{width:7%}.ca-zd col.d5{width:18%}.ca-zd col.d6{width:11%}.ca-zd col.d7{width:12%}
+.ca-zv col.v1{width:24%}.ca-zv col.v2{width:12%}.ca-zv col.v3{width:40%}.ca-zv col.v4{width:12%}.ca-zv col.v5{width:12%}
+.ca-zd,.ca-zv{min-width:600px}
+.ca-tachar td{color:#9ca3af}.ca-tachar input,.ca-tachar select{opacity:.55}
+.ca-sub td{background:#f3f4f6}
+.ca-rev{margin-bottom:10px}.ca-rev>b{display:block;margin:6px 0 -4px;color:#1e3a8a}

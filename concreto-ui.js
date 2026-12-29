@@ -143,47 +143,101 @@ function losaChkCA(X, c, z){
   return { dem:sob, cap, ok:cap != null && sob <= cap + 0.5, txt:`Sobreimpuesta total (muerta sin la losa + viva) con h = ${c.hd || 100} mm`, av };
 }
 const otroKN = o => o.t === 'conc' ? G_CONC * nCA(o.b) * nCA(o.h) * nCA(o.ml) : nCA(o.cant) * nCA(o.pu);
-function nivelCA(X, v){
+/* Peso propio del modelo (29-dic, pedido de Amo: «que pueda cargar el modelo y extraer los elementos para sacar ese peso, como en el
+   otro diseño»): del archivo de texto del software se toma cada elemento tipo pórtico con su área, longitud y γ del material y se
+   reparte por nivel según la cota de sus nudos (medida desde el nudo más bajo del modelo). Vigas → el nivel donde están; columnas y
+   diagonales → según X.colRep: 'mitad' (la mitad a cada nivel, como hace el software con la masa; por defecto), 'abajo' o 'arriba'.
+   Las losas modeladas como áreas (shell) no se leen. X.pp = { nombre, fecha, kb, g:[{s, fn, za, zb, n, L, kN}] } agrupado. */
+function ppDeTexto(t){
+  const T = AnexoC.leer(t), num = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) ? x : 0; };
+  const J = {}; for(const r of T['JOINT COORDINATES'] || []) J[r.Joint] = [num(r.GlobalX ?? r.XorR), num(r.GlobalY ?? r.Y), num(r.GlobalZ ?? r.Z)];
+  const zs = Object.values(J).map(p => p[2]); if(!zs.length) return { error:'El archivo no trae la tabla «JOINT COORDINATES».' };
+  const z0 = Math.min(...zs);
+  const gam = {}; for(const tn of ['MATERIAL PROPERTIES 01 - GENERAL', 'MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES']) for(const r of T[tn] || []) if(r.UnitWeight != null) gam[r.Material] = num(r.UnitWeight);
+  const props = {}; for(const r of T['FRAME SECTION PROPERTIES 01 - GENERAL'] || []) props[r.SectionName] = r;
+  const asig = {}; for(const r of T['FRAME SECTION ASSIGNMENTS'] || []) asig[r.Frame] = r;
+  const g = {}; let n = 0;
+  for(const r of T['CONNECTIVITY - FRAME'] || []){
+    const a = J[r.JointI], b = J[r.JointJ], q = asig[r.Frame]; if(!a || !b || !q) continue;
+    const s = q.AnalSect || q.DesignSect || '?', p = props[s] || {}, mat = q.MatProp && q.MatProp !== 'Default' ? q.MatProp : p.Material || '';
+    const L = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), kN = num(p.Area) * L * (gam[mat] || 0); if(!(L > 0)) continue;
+    const r1 = Math.abs(a[2] - b[2]) / L, fn = r1 > 0.9 ? 'Columna' : r1 < 0.15 ? 'Viga' : 'Diagonal';
+    const za = +(Math.min(a[2], b[2]) - z0).toFixed(2), zb = +(Math.max(a[2], b[2]) - z0).toFixed(2), k = [s, fn, za, zb].join('|');
+    const o = g[k] = g[k] || { s, fn, za, zb, n:0, L:0, kN:0 }; o.n++; o.L += L; o.kN += kN; n++;
+  }
+  if(!n) return { error:'No se encontraron elementos con sección y material (tablas CONNECTIVITY - FRAME, FRAME SECTION ASSIGNMENTS y FRAME SECTION PROPERTIES).' };
+  const sinG = Object.values(g).filter(o => !(o.kN > 0)).length;
+  return { g:Object.values(g).map(o => ({ ...o, L:+o.L.toFixed(2), kN:+o.kN.toFixed(2) })), n, sinG };
+}
+// Reparte el peso del modelo entre los niveles: { niv:[kN por índice de X.niv], it:[[filas]], sin:kN, sinIt:[] }
+function ppNiveles(X){
+  const out = { niv:X.niv.map(() => 0), it:X.niv.map(() => []), sin:0, sinIt:[], base:0 };
+  if(!X.pp?.g) return out;
+  // nivel más cercano (± 0.30 m); -2 = la base (cota ≈ 0) aunque no se haya creado un nivel de base: no cuenta en W
+  const cerca = z => { let b = -1, d = 0.30; X.niv.forEach((v, i) => { const dz = Math.abs(nCA(v.z) - z); if(dz <= d){ d = dz; b = i; } }); return b < 0 && Math.abs(z) <= 0.30 ? -2 : b; };
+  const junta = (arr, o, kN, parte) => { const k = o.s + '|' + o.fn + '|' + parte, e = arr.find(x => x.k === k);
+    if(e){ e.n += o.n; e.L += o.L; e.kNp += kN; } else arr.push({ k, s:o.s, fn:o.fn, za:o.za, zb:o.zb, n:o.n, L:o.L, kNp:kN, parte }); };
+  const pone = (i, kN, o, parte) => { if(i === -2) out.base += kN; else if(i < 0){ out.sin += kN; out.sinIt.push({ ...o, kNp:kN, parte }); } else { out.niv[i] += kN; junta(out.it[i], o, kN, parte); } };
+  for(const o of X.pp.g){
+    if(o.fn === 'Viga') pone(cerca((o.za + o.zb) / 2), o.kN, o, '');
+    else { const rep = X.colRep || 'mitad';
+      if(rep === 'mitad'){ pone(cerca(o.za), o.kN / 2, o, '½ abajo'); pone(cerca(o.zb), o.kN / 2, o, '½ arriba'); }
+      else pone(cerca(rep === 'abajo' ? o.za : o.zb), o.kN, o, rep === 'abajo' ? 'abajo' : 'arriba'); }
+  }
+  return out;
+}
+const usaModeloCA = X => !!X.pp?.g && X.ppOn !== false;
+function nivelCA(X, v, PP){
   let A = 0, DA = 0, LA = 0; const zs = v.zonas.map(z => { const r = zonaCA(X, v.com, z); A += r.A; DA += r.D * r.A; LA += r.L * r.A; return r; });
-  const ot = v.otros.reduce((s, o) => s + otroKN(o), 0);
-  return { zs, A, DA, LA, ot, W:DA + ot };
+  const mod = usaModeloCA(X), ot = v.otros.reduce((s, o) => s + (mod && o.t === 'conc' ? 0 : otroKN(o)), 0);
+  const i = X.niv.indexOf(v), pp = mod ? (PP || ppNiveles(X)).niv[i] || 0 : 0;
+  return { zs, A, DA, LA, ot, pp, W:DA + ot + pp };
 }
 function resumenCA(X){
-  const filas = X.niv.map(v => ({ v, r:nivelCA(X, v) })).filter(f => nCA(f.v.z) > 0).sort((a, b) => nCA(b.v.z) - nCA(a.v.z));
+  const PP = ppNiveles(X);
+  const filas = X.niv.map(v => ({ v, r:nivelCA(X, v, PP) })).filter(f => nCA(f.v.z) > 0).sort((a, b) => nCA(b.v.z) - nCA(a.v.z));
   const sWh = filas.reduce((s, f) => s + f.r.W * nCA(f.v.z), 0), W = filas.reduce((s, f) => s + f.r.W, 0);
   filas.forEach(f => f.cvx = sWh ? f.r.W * nCA(f.v.z) / sWh : 0);
-  return { filas, W, sWh, base:X.niv.filter(v => !(nCA(v.z) > 0)) };
+  return { filas, W, sWh, base:X.niv.filter(v => !(nCA(v.z) > 0)), PP };
 }
 function estadoConcretoCA(){
   const X = S.m.anexos?.CA; if(!X) return '';
-  return X.niv.length && X.niv.every(v => nCA(v.z) > 0 && v.zonas.length && v.zonas.every(z => nCA(z.A) > 0)) ? 'ok' : 'wip';
+  return X.niv.length && X.niv.every(v => nCA(v.z) > 0 || X.niv.length > 1) && X.niv.every(v => v.zonas.length && v.zonas.every(z => nCA(z.A) > 0)) ? 'ok' : 'wip';
 }
 const STEPS_CON = () => [...STEPS.filter(s => ['ficha','revisiones','portada'].includes(s.id)),
-  { id:'CA', ph:'Cargas', n:'A', t:'Avalúo de cargas por nivel', s:'Zonas, muros y peso sísmico' }];
+  { id:'CA', ph:'Cargas', n:'A', t:'Avalúo de cargas por nivel', s:'Muerta, viva, peso propio y resumen' }];
 
+// Pestañas como el Anexo A del diseño metálico (pedido de Amo 29-dic)
+const TABS_CA = { muerta:'Carga muerta', viva:'Carga viva', pp:'Peso propio del modelo', res:'Resumen para el modelo' };
+let tabCA = 'muerta';
 function paneConcretoCA(){
-  const X = datosCA(), ro = esIng() ? '' : 'disabled', v = X.niv[X.act], c = v.com, C = comunCA(X, c), R = nivelCA(X, v);
-  const opt = (lst, cur) => lst.map(o => `<option value="${esc(o[0])}" ${String(cur ?? '') === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('');
-  const inC = (k, l, o = {}) => `<div class="f"><label>${l}</label><input data-cac="${k}" inputmode="decimal" value="${esc(c[k] ?? '')}" placeholder="${esc(o.ph ?? '')}" ${ro}/>${o.h ? `<div class="hint">${o.h}</div>` : ''}</div>`;
-  const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], ci = CIELOS_CA.find(a => a[0] === (c.cielo || '')) || CIELOS_CA[0];
-  const lo = LOSAS_CA.find(l => l[0] === c.losa) || LOSAS_CA[0];
-  const RS = resumenCA(X);
-  pane(`
-  <div class="card"><div class="ct">Niveles de la edificación</div>
+  const X = datosCA(), ro = esIng() ? '' : 'disabled', v = X.niv[X.act];
+  if(!TABS_CA[tabCA]) tabCA = 'muerta';
+  const niveles = `<div class="card"><div class="ct">Niveles de la edificación</div>
     <div class="ca-pl">${X.niv.map((n, i) => `<button type="button" class="btn sm ${i === X.act ? 'pri' : ''}" data-canv="${i}">${esc(n.n || 'Nivel')} · ${nCA(n.z) > 0 ? '+' + fCA(nCA(n.z)) : 'base'}</button>`).join('')}
       ${esIng() ? `<button type="button" class="btn sm" id="caAdd">＋ Nivel</button><button type="button" class="btn sm" id="caCopy" title="Crea otro nivel igual a este">⧉ Copiar este nivel</button>` : ''}</div>
-    <div class="fg g4">
+    ${['muerta','viva'].includes(tabCA) ? `<div class="fg g4">
       <div class="f"><label>Nombre del nivel</label><input data-cav="n" value="${esc(v.n)}" ${ro}/></div>
       <div class="f"><label>Altura sobre la base (m)</label><input data-cav="z" inputmode="decimal" value="${esc(v.z)}" ${ro}/><div class="hint">0 = base: no entra en el peso sísmico</div></div>
       <div class="f"><label>γ del mortero (kN/m³)</label><input data-cax="gm" inputmode="decimal" value="${esc(X.gm)}" ${ro}/><div class="hint">Tabla B.3.2-1 (por revisar)</div></div>
       <div class="f" style="align-self:end">${esIng() && X.niv.length > 1 ? `<button type="button" class="btn sm danger" id="caDel">Eliminar este nivel</button>` : ''}</div>
-    </div></div>
-
+    </div>` : '<div class="hint">Toque un nivel en las pestañas de carga muerta o viva para editarlo.</div>'}</div>`;
+  const cuerpo = { muerta:tabMuertaCA, viva:tabVivaCA, pp:tabPPCA, res:tabResCA }[tabCA](X, v, ro);
+  pane(`<div class="tabs" role="tablist">${Object.entries(TABS_CA).map(([k, t]) => `<button type="button" role="tab" data-tabca="${k}" class="${k === tabCA ? 'on' : ''}">${t}</button>`).join('')}</div>
+    ${tabCA === 'pp' || tabCA === 'res' ? cuerpo + niveles : niveles + cuerpo}`);
+  activarCA(X);
+}
+function tabMuertaCA(X, v, ro){
+  const c = v.com, C = comunCA(X, c), R = nivelCA(X, v), mod = usaModeloCA(X);
+  const opt = (lst, cur) => lst.map(o => `<option value="${esc(o[0])}" ${String(cur ?? '') === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('');
+  const inC = (k, l, o = {}) => `<div class="f"><label>${l}</label><input data-cac="${k}" inputmode="decimal" value="${esc(c[k] ?? '')}" placeholder="${esc(o.ph ?? '')}" ${ro}/>${o.h ? `<div class="hint">${o.h}</div>` : ''}</div>`;
+  const ac = ACABADOS_CA.find(a => a[0] === (c.acab || '')) || ACABADOS_CA[0], ci = CIELOS_CA.find(a => a[0] === (c.cielo || '')) || CIELOS_CA[0];
+  return `
   <div class="card"><div class="ct">${esc(v.n)} · lo común del piso</div>
     <div class="fg g4">
       <div class="f"><label>Losa</label><select data-cac="losa" ${ro}>${opt(LOSAS_CA, c.losa)}</select></div>
       ${c.losa === 'maciza' ? inC('e', 'Espesor de la losa (m)', { ph:'0.10', h:`= ${fCA(C.losa)} kN/m²` })
-        : c.losa === 'colmena' ? `<div class="f"><label>Perfil y apoyos</label><select data-cac="pfTA" ${ro}>${[['1.5s','Perfil 1.5 mm · simplemente apoyada'],['1.5c','Perfil 1.5 mm · luces continuas'],['1.2s','Perfil 1.2 mm · simplemente apoyada'],['1.2c','Perfil 1.2 mm · luces continuas']].map(([v, t]) => `<option value="${v}" ${(c.pfT || '1.5') + (c.pfAp || 's') === v ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="hint">Separación de perfiles 0.89 m</div></div>${inC('tp', 'Torta de concreto (cm)', { ph:'4', h:'Ficha Colmena: 4.0 a 6.0 cm' })}`
+        : c.losa === 'colmena' ? `<div class="f"><label>Perfil y apoyos</label><select data-cac="pfTA" ${ro}>${[['1.5s','Perfil 1.5 mm · simplemente apoyada'],['1.5c','Perfil 1.5 mm · luces continuas'],['1.2s','Perfil 1.2 mm · simplemente apoyada'],['1.2c','Perfil 1.2 mm · luces continuas']].map(([k, t]) => `<option value="${k}" ${(c.pfT || '1.5') + (c.pfAp || 's') === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="hint">Separación de perfiles 0.89 m</div></div>${inC('tp', 'Torta de concreto (cm)', { ph:'4', h:'Ficha Colmena: 4.0 a 6.0 cm' })}`
         : c.losa === 'placa' ? inC('tp', 'Torta de concreto (cm)', { ph:'4', h:'Manual: 4 a 6 cm (la tabla de cargas es para 4 cm)' })
         : c.losa === 'deck' ? `<div class="f"><label>Espesor total de la losa h</label><select data-cac="hd" ${ro}>${MD_H.map(h => `<option value="${h}" ${+(c.hd || 100) === h ? 'selected' : ''}>${h} mm</option>`).join('')}</select><div class="hint">Mínimo 100 mm (lámina de 2")</div></div>`
         : inC('wl', 'Peso de la losa (kN/m²)')}
@@ -203,32 +257,30 @@ function paneConcretoCA(){
     <div class="wtot">Losa + acabado + mortero + otras = <b>${fCA(C.base)} kN/m²</b> para todas las zonas · cielo raso ${fCA(C.cielo)} kN/m² en las zonas que lo tienen</div>
   </div>
 
-  <div class="card"><div class="ct">Zonas del ${esc(v.n)}</div>
-    <p class="hint" style="margin:0 0 6px">Cada zona tiene su propia viva. Los muros se escriben en metros lineales × alto × peso por m² de muro y se reparten en el área de la zona. «Piso» vacío = lo común del piso.</p>
-    <div class="ca-wrap"><table class="t ca-z"><colgroup><col class="w1"><col class="w2"><col class="w3"><col class="w4"><col class="w5"><col class="w6"><col class="w7"><col class="w8"><col class="w9">${esIng() ? '<col class="wx">' : ''}</colgroup>
-      <tr><th>Zona</th><th>Uso (viva)</th><th class="n">Área m²</th><th class="n">Piso kN/m²</th><th>Cielo</th><th>Muros</th><th class="n">Otra D</th><th class="n">D kN/m²</th><th class="n">L kN/m²</th>${esIng() ? '<th></th>' : ''}</tr>
+  <div class="card"><div class="ct">Zonas del ${esc(v.n)} · carga muerta</div>
+    <p class="hint" style="margin:0 0 6px">Los muros se escriben en metros lineales × alto × peso por m² de muro y se reparten en el área de la zona. «Piso» vacío = lo común del piso. La viva de cada zona va en la pestaña «Carga viva».</p>
+    <div class="ca-wrap"><table class="t ca-z ca-zd"><colgroup><col class="d1"><col class="d2"><col class="d3"><col class="d4"><col class="d5"><col class="d6"><col class="d7">${esIng() ? '<col class="wx">' : ''}</colgroup>
+      <tr><th>Zona</th><th class="n">Área m²</th><th class="n">Piso kN/m²</th><th>Cielo</th><th>Muros</th><th class="n">Otra D</th><th class="n">D kN/m²</th>${esIng() ? '<th></th>' : ''}</tr>
       ${v.zonas.map((z, i) => { const r = R.zs[i];
         return `<tr><td><input data-caz="${i}" data-k="n" value="${esc(z.n)}" ${ro}/></td>
-          <td><select data-caz="${i}" data-k="uso" ${ro}>${VIVAS_CA.map(u => `<option ${u[0] === z.uso ? 'selected' : ''}>${esc(u[0])}</option>`).join('')}</select></td>
           <td><input class="n" data-caz="${i}" data-k="A" inputmode="decimal" value="${esc(z.A)}" ${ro}/></td>
           <td><input class="n" data-caz="${i}" data-k="dl" inputmode="decimal" value="${esc(z.dl ?? '')}" placeholder="${fCA(C.base)}" ${ro}/></td>
           <td style="text-align:center"><input type="checkbox" data-caz="${i}" data-k="cie" ${z.cie ? 'checked' : ''} ${ro}/></td>
           <td><button type="button" class="btn sm ca-mb" data-camu="${i}">${(z.muros || []).length ? `${fCA(r.mu)} kN/m² ▾` : 'Agregar ▾'}</button></td>
           <td><input class="n" data-caz="${i}" data-k="dx" inputmode="decimal" value="${esc(z.dx ?? '')}" placeholder="0" ${ro}/></td>
           <td class="n"><b>${fCA(r.D)}</b></td>
-          <td><input class="n ca-l" data-caz="${i}" data-k="L" inputmode="decimal" value="${esc(z.L)}" ${ro}/></td>
           ${esIng() ? `<td><button type="button" class="btn sm" data-cazdel="${i}" aria-label="Quitar zona">✕</button></td>` : ''}</tr>
-          ${S.caMu === v.id + ':' + z.id ? `<tr class="ca-mrow"><td colspan="${esIng() ? 10 : 9}">${murosHTML(z, i, r, ro)}</td></tr>` : ''}`; }).join('')}
+          ${S.caMu === v.id + ':' + z.id ? `<tr class="ca-mrow"><td colspan="${esIng() ? 8 : 7}">${murosHTML(z, i, r, ro)}</td></tr>` : ''}`; }).join('')}
     </table></div>
     ${esIng() ? '<button type="button" class="btn sm" id="caZAdd" style="margin-top:6px">＋ Agregar zona</button>' : ''}
-    ${losaRevHTML(X, v)}
   </div>
 
   <div class="card"><div class="ct">Elementos aparte del ${esc(v.n)}</div>
-    <p class="hint" style="margin:0 0 6px">Entran en el peso sísmico. Vigas y columnas de concreto: b × h × metros × 24 kN/m³; el modelo calcula su peso propio, así que no se marcan «al modelo». Tanques, equipos y similares: cantidad × peso.</p>
+    <p class="hint" style="margin:0 0 6px">Entran en el peso sísmico. Vigas y columnas de concreto: b × h × metros × 24 kN/m³ (no van «al modelo»: el software calcula su peso propio). Tanques, equipos y similares: cantidad × peso.</p>
+    ${mod && v.otros.some(o => o.t === 'conc') ? '<div class="aviso">Se está usando el peso propio del modelo (pestaña «Peso propio del modelo»): las vigas y columnas de concreto escritas aquí NO se suman, para no contarlas dos veces.</div>' : ''}
     <div class="ca-wrap"><table class="t ca-o"><colgroup><col class="o1"><col class="o2"><col class="o3"><col class="o4"><col class="o5">${esIng() ? '<col class="wx">' : ''}</colgroup>
       <tr><th>Elemento</th><th>Tipo</th><th>Medidas</th><th class="n">kN</th><th>¿Va al modelo?</th>${esIng() ? '<th></th>' : ''}</tr>
-      ${v.otros.map((o, i) => `<tr><td><input data-cao="${i}" data-k="n" value="${esc(o.n)}" ${ro}/></td>
+      ${v.otros.map((o, i) => `<tr${mod && o.t === 'conc' ? ' class="ca-tachar"' : ''}><td><input data-cao="${i}" data-k="n" value="${esc(o.n)}" ${ro}/></td>
         <td><select data-cao="${i}" data-k="t" ${ro}><option value="conc" ${o.t === 'conc' ? 'selected' : ''}>Concreto (b × h × ml)</option><option value="und" ${o.t !== 'conc' ? 'selected' : ''}>Cantidad × peso</option></select></td>
         <td><div class="ca-med">${o.t === 'conc'
           ? `<input data-cao="${i}" data-k="b" inputmode="decimal" value="${esc(o.b ?? '')}" placeholder="b m" ${ro}/>×<input data-cao="${i}" data-k="h" inputmode="decimal" value="${esc(o.h ?? '')}" placeholder="h m" ${ro}/>×<input data-cao="${i}" data-k="ml" inputmode="decimal" value="${esc(o.ml ?? '')}" placeholder="ml" ${ro}/>`
@@ -237,34 +289,89 @@ function paneConcretoCA(){
         <td style="text-align:center"><input type="checkbox" data-cao="${i}" data-k="mod" ${o.mod ? 'checked' : ''} ${ro} aria-label="Va al modelo"/></td>
         ${esIng() ? `<td><button type="button" class="btn sm" data-caodel="${i}" aria-label="Quitar">✕</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="6" class="hint">Sin elementos.</td></tr>'}
     </table></div>
-    ${esIng() ? '<div class="nav-btns" style="justify-content:flex-start;margin-top:6px"><button type="button" class="btn sm" data-caoadd="conc">＋ Vigas o columnas</button><button type="button" class="btn sm" data-caoadd="und">＋ Tanque, equipo u otro</button></div>' : ''}
+    ${esIng() ? `<div class="nav-btns" style="justify-content:flex-start;margin-top:6px">${mod ? '' : '<button type="button" class="btn sm" data-caoadd="conc">＋ Vigas o columnas</button>'}<button type="button" class="btn sm" data-caoadd="und">＋ Tanque, equipo u otro</button></div>` : ''}
     <div class="pan-res">
       <div><span>Área del nivel</span><b>${fCA(R.A, 1)} m²</b></div>
-      <div><span>Σ D·A de las zonas</span><b>${fCA(R.DA, 1)} kN</b></div>
+      <div><span>Muerta de las zonas (Σ D·A)</span><b>${fCA(R.DA, 1)} kN</b></div>
       <div><span>Elementos aparte</span><b>${fCA(R.ot, 1)} kN</b></div>
+      ${mod ? `<div><span>Peso propio del modelo</span><b>${fCA(R.pp, 1)} kN</b></div>` : ''}
       <div><span>Peso sísmico W del nivel</span><b>${nCA(v.z) > 0 ? fCA(R.W, 1) + ' kN' : 'no cuenta'}</b></div>
     </div>
-  </div>
-
-  <div class="card"><div class="ct">Cargas para el modelo</div>
+  </div>`;
+}
+function tabVivaCA(X, v, ro){
+  const R = nivelCA(X, v);
+  return `<div class="card"><div class="ct">Zonas del ${esc(v.n)} · carga viva</div>
+    <p class="hint" style="margin:0 0 6px">Al escoger el uso se pone la viva de la Tabla B.4.2.1-1 (por revisar); se puede cambiar. Las zonas y sus áreas se crean en la pestaña «Carga muerta».</p>
+    <div class="ca-wrap"><table class="t ca-z ca-zv"><colgroup><col class="v1"><col class="v2"><col class="v3"><col class="v4"><col class="v5"></colgroup>
+      <tr><th>Zona</th><th class="n">Área m²</th><th>Uso</th><th class="n">L kN/m²</th><th class="n">L·A kN</th></tr>
+      ${v.zonas.map((z, i) => { const r = R.zs[i];
+        return `<tr><td>${esc(z.n)}</td><td class="n">${fCA(r.A, 1)}</td>
+          <td><select data-caz="${i}" data-k="uso" ${ro}>${VIVAS_CA.map(u => `<option ${u[0] === z.uso ? 'selected' : ''}>${esc(u[0])}</option>`).join('')}</select></td>
+          <td><input class="n ca-l" data-caz="${i}" data-k="L" inputmode="decimal" value="${esc(z.L)}" ${ro}/></td>
+          <td class="n">${fCA(r.L * r.A, 1)}</td></tr>`; }).join('')}
+    </table></div>
+    <div class="pan-res"><div><span>Viva total del nivel</span><b>${fCA(R.LA, 1)} kN</b></div><div><span>Viva promedio</span><b>${R.A > 0 ? fCA(R.LA / R.A) : '—'} kN/m²</b></div></div>
+    <div class="hint">La viva no entra en el peso sísmico W (A.4.2.1), salvo en zonas de almacenamiento (25 %), que por ahora se agregan como «Elementos aparte».</div>
+  </div>`;
+}
+function tabPPCA(X, v, ro){
+  const PP = ppNiveles(X), on = usaModeloCA(X);
+  const filasNiv = X.niv.map((n, i) => ({ n, i, kN:PP.niv[i], it:PP.it[i] })).sort((a, b) => nCA(b.n.z) - nCA(a.n.z));
+  return `<div class="card"><div class="ct">Peso propio de la estructura desde el modelo</div>
+    <p class="hint" style="margin:0 0 8px">Suba el archivo de texto del modelo (File → Export → .s2k Text File, unidades kN, m, C). La app toma cada viga, columna y diagonal con su sección, longitud y peso unitario del material, y lo reparte por nivel según la cota de sus nudos. Es el mismo archivo que se usará después en el paso del modelo.</p>
+    ${esIng() ? `<div class="nav-btns" style="justify-content:flex-start"><label class="btn sm pri" style="cursor:pointer">⬆ ${X.pp ? 'Cambiar el modelo' : 'Subir el modelo'}<input type="file" id="caS2k" accept=".s2k,.$2k,.txt" hidden/></label>${X.pp ? `<span class="hint">${esc(X.pp.nombre)} · ${new Date(X.pp.fecha).toLocaleDateString('es-CO')} · ${X.pp.n} elementos</span>` : ''}</div>` : ''}
+    ${X.pp ? `<div class="fg g3" style="margin-top:8px">
+      <div class="f"><label>Columnas y diagonales</label><select id="caColRep" ${ro}>${[['mitad','Mitad al nivel de abajo y mitad al de arriba'],['abajo','Todo al nivel de abajo (el que la sostiene)'],['arriba','Todo al nivel de arriba']].map(([k, t]) => `<option value="${k}" ${(X.colRep || 'mitad') === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="hint">El software reparte la masa mitad y mitad</div></div>
+      <div class="f" style="align-self:end"><label class="chk" style="margin:0"><input type="checkbox" id="caPPon" ${on ? 'checked' : ''} ${ro}/> Usar este peso en el peso sísmico W</label><div class="hint">Reemplaza las vigas y columnas escritas a mano</div></div>
+    </div>
+    ${X.pp.sinG ? `<div class="aviso">${X.pp.sinG} grupo(s) de elementos con peso 0: revise que la sección tenga área y el material peso unitario.</div>` : ''}
+    ${PP.sin > 0.01 ? `<div class="aviso">${fCA(PP.sin, 1)} kN quedaron en cotas que no coinciden con ningún nivel (± 0.30 m). Revise las alturas de los niveles: se miden desde el nudo más bajo del modelo.</div>` : ''}
+    <div class="ca-wrap"><table class="t">
+      <tr><th>Nivel</th><th>Sección</th><th>Función</th><th class="n">Cant.</th><th class="n">Longitud m</th><th class="n">Parte</th><th class="n">kN</th></tr>
+      ${filasNiv.map(f => f.it.length ? f.it.map((o, j) => `<tr><td>${j ? '' : `<b>${esc(f.n.n)}</b> <span class="hint">+${fCA(nCA(f.n.z))}</span>`}</td><td>${esc(o.s)}</td><td>${o.fn}</td><td class="n">${o.n}</td><td class="n">${fCA(o.L)}</td><td class="n">${o.parte || '—'}</td><td class="n">${fCA(o.kNp, 1)}</td></tr>`).join('')
+        + `<tr class="ca-sub"><td colspan="6">Total ${esc(f.n.n)}${nCA(f.n.z) > 0 ? '' : ' (base: no cuenta)'}</td><td class="n"><b>${fCA(f.kN, 1)}</b></td></tr>` : `<tr><td><b>${esc(f.n.n)}</b></td><td colspan="6" class="hint">Sin elementos en esta cota</td></tr>`).join('')}
+      ${PP.base > 0.01 ? `<tr class="ca-tachar"><td colspan="6">Base (cota 0): mitad inferior de las columnas del primer piso — no cuenta en W</td><td class="n">${fCA(PP.base, 1)}</td></tr>` : ''}
+      ${PP.sinIt.map(o => `<tr class="ca-tachar"><td class="hint">sin nivel (z ${fCA(o.za)}–${fCA(o.zb)})</td><td>${esc(o.s)}</td><td>${o.fn}</td><td class="n">${o.n}</td><td class="n">${fCA(o.L)}</td><td class="n">${o.parte || '—'}</td><td class="n">${fCA(o.kNp, 1)}</td></tr>`).join('')}
+    </table></div>
+    <div class="hint">Las losas modeladas como áreas no se leen: su peso va en «Carga muerta» (o marque en el resumen que el modelo calcula el peso de la losa).</div>` : ''}
+  </div>`;
+}
+function tabResCA(X, v, ro){
+  const RS = resumenCA(X), mod = usaModeloCA(X);
+  return `<div class="card"><div class="ct">Cargas para montar en el modelo</div>
     <label class="chk"><input type="checkbox" id="caLosaMod" ${X.losaMod ? 'checked' : ''} ${ro}/> El modelo calcula el peso propio de la losa (se descuenta de la muerta de las zonas)</label>
     <div class="ca-wrap"><table class="t">
-      <tr><th>Nivel</th><th>Zona</th><th class="n">Área m²</th><th class="n">D kN/m²</th><th class="n">L kN/m²</th></tr>
-      ${X.niv.map(n => n.zonas.map((z, i) => { const r = zonaCA(X, n.com, z); return `<tr><td>${i ? '' : esc(n.n)}</td><td>${esc(z.n)}</td><td class="n">${fCA(r.A, 1)}</td><td class="n">${fCA(r.Dmod)}</td><td class="n">${fCA(r.L)}</td></tr>`; }).join('')
-        + n.otros.filter(o => o.mod).map(o => `<tr><td></td><td>${esc(o.n)} (carga puntual o repartida)</td><td></td><td class="n" colspan="2">${fCA(otroKN(o), 1)} kN</td></tr>`).join('')).join('')}
+      <tr><th>Nivel</th><th>Zona</th><th class="n">Área m²</th><th class="n">D kN/m²</th><th class="n">L kN/m²</th><th>Uso</th></tr>
+      ${[...X.niv].sort((a, b) => nCA(b.z) - nCA(a.z)).map(n => n.zonas.map((z, i) => { const r = zonaCA(X, n.com, z); return `<tr><td>${i ? '' : `<b>${esc(n.n)}</b> <span class="hint">+${fCA(nCA(n.z))}</span>`}</td><td>${esc(z.n)}</td><td class="n">${fCA(r.A, 1)}</td><td class="n"><b>${fCA(r.Dmod)}</b></td><td class="n"><b>${fCA(r.L)}</b></td><td class="hint">${esc(z.uso || '')}</td></tr>`; }).join('')
+        + n.otros.filter(o => o.mod).map(o => `<tr><td></td><td>${esc(o.n)}</td><td></td><td class="n" colspan="2">${fCA(otroKN(o), 1)} kN (puntual o repartida)</td><td></td></tr>`).join('')).join('')}
     </table></div>
+    <div class="hint">D sin el peso propio de vigas y columnas (lo calcula el software)${X.losaMod ? ' ni el de la losa' : ''}. Los muros ya están repartidos en el área de cada zona.</div>
   </div>
-
-  <div class="card"><div class="ct">Resumen para el sismo (FHE)</div>
+  ${X.niv.some(n => ['colmena','placa','deck'].includes(n.com.losa)) ? `<div class="card"><div class="ct">Revisión de las losas</div>${X.niv.map(n => losaRevHTML(X, n) ? `<div class="ca-rev"><b>${esc(n.n)}</b>${losaRevHTML(X, n)}</div>` : '').join('')}</div>` : ''}
+  <div class="card"><div class="ct">Peso sísmico por nivel (para la FHE)</div>
     <div class="ca-wrap"><table class="t">
-      <tr><th>Nivel</th><th class="n">h (m)</th><th class="n">W (kN)</th><th class="n">W·h</th><th class="n">Cvx (k = 1)</th></tr>
-      ${RS.filas.map(f => `<tr><td>${esc(f.v.n)}</td><td class="n">${fCA(nCA(f.v.z))}</td><td class="n">${fCA(f.r.W, 1)}</td><td class="n">${fCA(f.r.W * nCA(f.v.z), 0)}</td><td class="n">${fCA(f.cvx, 3)}</td></tr>`).join('')}
-      ${RS.base.map(v2 => `<tr><td class="hint">${esc(v2.n)} (base)</td><td></td><td class="n hint">no cuenta</td><td></td><td></td></tr>`).join('')}
-      <tr><td><b>Total</b></td><td></td><td class="n"><b>${fCA(RS.W, 1)}</b></td><td class="n">${fCA(RS.sWh, 0)}</td><td></td></tr>
+      <tr><th>Nivel</th><th class="n">h (m)</th><th class="n">Muerta zonas</th><th class="n">Aparte</th>${mod ? '<th class="n">Peso propio modelo</th>' : ''}<th class="n">W (kN)</th><th class="n">W·h</th><th class="n">Cvx (k = 1)</th></tr>
+      ${RS.filas.map(f => `<tr><td>${esc(f.v.n)}</td><td class="n">${fCA(nCA(f.v.z))}</td><td class="n">${fCA(f.r.DA, 1)}</td><td class="n">${fCA(f.r.ot, 1)}</td>${mod ? `<td class="n">${fCA(f.r.pp, 1)}</td>` : ''}<td class="n"><b>${fCA(f.r.W, 1)}</b></td><td class="n">${fCA(f.r.W * nCA(f.v.z), 0)}</td><td class="n">${fCA(f.cvx, 3)}</td></tr>`).join('')}
+      ${RS.base.map(v2 => `<tr><td class="hint">${esc(v2.n)} (base)</td><td></td><td colspan="${mod ? 6 : 5}" class="hint">no cuenta</td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td></td><td></td><td></td>${mod ? '<td></td>' : ''}<td class="n"><b>${fCA(RS.W, 1)}</b></td><td class="n">${fCA(RS.sWh, 0)}</td><td></td></tr>
     </table></div>
-    <div class="hint">Muros completos al nivel que los sostiene. Cvx con k = 1 de referencia; el paso del sismo lo recalcula con el periodo de la estructura.</div>
-  </div>`);
-  activarCA(X);
+    <div class="hint">Muros completos al nivel que los sostiene. ${mod ? `Peso propio del modelo con columnas «${{ mitad:'mitad y mitad', abajo:'al nivel de abajo', arriba:'al nivel de arriba' }[X.colRep || 'mitad']}». ` : 'Sin modelo: vigas y columnas de «Elementos aparte». '}Cvx con k = 1 de referencia; el paso del sismo lo recalcula con el periodo.</div>
+  </div>`;
+}
+async function cargarModeloCA(f){
+  const X = datosCA(); if(!f) return;
+  if(!/\.(\$2k|s2k|txt)$/i.test(f.name)) return toast('Ese archivo no es un modelo en texto (.s2k / .$2k).', 4500);
+  try{
+    toast('Leyendo el modelo…', 15000);
+    const t = await f.text(), P = ppDeTexto(t); if(P.error) return toast(P.error, 6000);
+    // se guarda igual que en el paso del modelo (anexos.C) para no subirlo dos veces después
+    const path = `${S.m.id}/modelo-sap.s2k`; await subir(path, new Blob([t], { type:'text/plain' }), 'text/plain');
+    const fecha = new Date().toISOString();
+    try{ const M = AnexoC.analizar(t); if(M.ok){ const C = datosC(); delete M.tablas; C.modelo = M; C.archivo = { nombre:f.name, path, fecha, kb:Math.round(f.size / 1024) }; C.sinPeso = null; } }catch(e){ console.warn(e); }
+    X.pp = { nombre:f.name, fecha, kb:Math.round(f.size / 1024), n:P.n, sinG:P.sinG, g:P.g }; if(X.ppOn == null) X.ppOn = true;
+    guardarMemoria(); toast(`Modelo leído: ${P.n} elementos.`); paneConcretoCA();
+  }catch(e){ err(e, 'No se pudo cargar el modelo'); }
 }
 function losaRevHTML(X, v){
   const c = v.com; if(!['colmena','placa','deck'].includes(c.losa)) return '';
@@ -298,11 +405,16 @@ function activarCA(X){
   if(!esIng()) return;
   const v = X.niv[X.act], g = () => { guardarMemoria(); };
   const ent = (el, fn) => { el.oninput = () => { fn(el.value); g(); clearTimeout(activarCA.t); activarCA.t = setTimeout(redibujarCA, 500); }; };
+  const on = (q, f, ev = 'onclick') => { const el = $(q); if(el) el[ev] = f; };
+  $$('[data-tabca]').forEach(b => b.onclick = () => { tabCA = b.dataset.tabca; paneConcretoCA(); });
+  on('#caS2k', e => cargarModeloCA(e.target.files[0]), 'onchange');
+  on('#caColRep', e => { X.colRep = e.target.value; g(); paneConcretoCA(); }, 'onchange');
+  on('#caPPon', e => { X.ppOn = e.target.checked; g(); paneConcretoCA(); }, 'onchange');
   $$('[data-canv]').forEach(b => b.onclick = () => { X.act = +b.dataset.canv; S.caMu = null; g(); paneConcretoCA(); });
-  $('#caAdd').onclick = () => { const zmax = Math.max(0, ...X.niv.map(n => nCA(n.z))); X.niv.push(nivelNuevoCA(nomNivelCA(X), +(zmax + 3).toFixed(2))); X.act = X.niv.length - 1; g(); paneConcretoCA(); };
-  $('#caCopy').onclick = () => { const c = JSON.parse(JSON.stringify(v)), zmax = Math.max(0, ...X.niv.map(n => nCA(n.z)));
+  on('#caAdd', () => { const zmax = Math.max(0, ...X.niv.map(n => nCA(n.z))); X.niv.push(nivelNuevoCA(nomNivelCA(X), +(zmax + 3).toFixed(2))); X.act = X.niv.length - 1; g(); paneConcretoCA(); });
+  on('#caCopy', () => { const c = JSON.parse(JSON.stringify(v)), zmax = Math.max(0, ...X.niv.map(n => nCA(n.z)));
     c.id = idCA(); c.zonas.forEach(z => z.id = idCA()); c.otros.forEach(o => o.id = idCA()); c.n = nomNivelCA(X); c.z = +(zmax + 3).toFixed(2);
-    X.niv.push(c); X.act = X.niv.length - 1; g(); paneConcretoCA(); toast('Nivel copiado: revise su nombre y altura.'); };
+    X.niv.push(c); X.act = X.niv.length - 1; g(); paneConcretoCA(); toast('Nivel copiado: revise su nombre y altura.'); });
   const del = $('#caDel'); if(del) del.onclick = () => { if(!confirm(`¿Eliminar el ${v.n}?`)) return; X.niv.splice(X.act, 1); X.act = 0; g(); paneConcretoCA(); };
   $$('[data-cav]').forEach(el => ent(el, val => v[el.dataset.cav] = el.dataset.cav === 'z' ? val.replace(',', '.') : val));
   $$('[data-cax]').forEach(el => ent(el, val => X[el.dataset.cax] = val));
@@ -317,7 +429,7 @@ function activarCA(X){
     if(el.type === 'checkbox') el.onchange = () => { z[k] = el.checked; g(); paneConcretoCA(); };
     else if(el.tagName === 'SELECT') el.onchange = () => { z.uso = el.value; const u = VIVAS_CA.find(x => x[0] === el.value); if(u && u[1] != null) z.L = u[1]; g(); paneConcretoCA(); };
     else ent(el, val => z[k] = val); });
-  $('#caZAdd').onclick = () => { v.zonas.push({ id:idCA(), n:'Zona ' + (v.zonas.length + 1), uso:VIVAS_CA[0][0], L:1.8, A:'', dl:'', cie:true, muros:[], dx:'' }); g(); paneConcretoCA(); };
+  on('#caZAdd', () => { v.zonas.push({ id:idCA(), n:'Zona ' + (v.zonas.length + 1), uso:VIVAS_CA[0][0], L:1.8, A:'', dl:'', cie:true, muros:[], dx:'' }); g(); paneConcretoCA(); });
   $$('[data-cazdel]').forEach(b => b.onclick = () => { if(v.zonas.length < 2) return toast('El nivel debe tener al menos una zona.'); v.zonas.splice(+b.dataset.cazdel, 1); g(); paneConcretoCA(); });
   $$('[data-camu]').forEach(b => b.onclick = () => { const z = v.zonas[+b.dataset.camu], k = v.id + ':' + z.id;
     S.caMu = S.caMu === k ? null : k; if(S.caMu && !(z.muros || []).length){ z.muros = [{ ml:'', h:'', w:'1.5' }]; g(); } paneConcretoCA(); });
@@ -333,5 +445,5 @@ function activarCA(X){
   $$('[data-caoadd]').forEach(b => b.onclick = () => { const t = b.dataset.caoadd;
     v.otros.push(t === 'conc' ? { id:idCA(), n:'Vigas de concreto', t, b:0.25, h:0.30, ml:'', mod:false } : { id:idCA(), n:'Tanque de agua', t, cant:1, pu:'', mod:true }); g(); paneConcretoCA(); });
   $$('[data-caodel]').forEach(b => b.onclick = () => { v.otros.splice(+b.dataset.caodel, 1); g(); paneConcretoCA(); });
-  $('#caLosaMod').onchange = e => { X.losaMod = e.target.checked; g(); paneConcretoCA(); };
+  on('#caLosaMod', e => { X.losaMod = e.target.checked; g(); paneConcretoCA(); }, 'onchange');
 }
