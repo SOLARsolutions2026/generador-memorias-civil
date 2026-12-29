@@ -20,10 +20,12 @@ function calcVC(X, v){
   v.res = { ok:!R.err && R.ok !== false, ratio:R.ratio, cumple:R.cumple, malos:R.vanos.reduce((s, q) => s + q.malos, 0) };
   return R;
 }
-function estadoVigasC(){
-  const X = S.m.anexos?.DC; if(!X?.vigas?.length) return '';
-  const C = S.m.anexos?.C;
-  return X.vigas.every(v => v.res?.ok && v.res.cumple) && (!C?.archivo || C.archivo.fecha === X.archivo) ? 'ok' : 'wip';
+function estadoVigasC(){   // estado del Anexo D de concreto: vigas + zapatas, metálicos y pedestales
+  const X = S.m.anexos?.DC, D = S.m.anexos?.D, C = S.m.anexos?.C;
+  const otros = [...(D?.met || []), ...(D?.zap || []), ...(D?.ped || [])], vig = X?.vigas || [];
+  if(!vig.length && !otros.length) return '';
+  const okV = vig.every(v => v.res?.ok && v.res.cumple) && (!vig.length || !C?.archivo || C.archivo.fecha === X.archivo);
+  return okV && otros.every(e => e.res?.ok && e.res.cumple) ? 'ok' : 'wip';
 }
 
 // ─── Leer las vigas del modelo del Anexo C ───
@@ -53,7 +55,7 @@ async function crearVC(){
   const keys = new Set(R.vigas.map(w => w.key)), sobran = X.vigas.filter(v => !keys.has(v.key)).length;
   X.archivo = C.archivo.fecha; ordenarVC(X);
   if(!selVC || !X.vigas.some(v => v.id === selVC)) selVC = X.vigas[0]?.id; vanoVC = 0;
-  guardarMemoria(); paneVigasC();
+  guardarMemoria(); paneAnexoD();
   toast(`Listo: ${nuevas} vigas nuevas${act ? `, ${act} actualizadas con las fuerzas del modelo` : ''}${sobran ? `. ${sobran} ya no están en el modelo (revíselas)` : ''}.`, 6000);
 }
 const ordenarVC = X => X.vigas.sort((a, b) => (b.z ?? 0) - (a.z ?? 0) || String(a.dir).localeCompare(String(b.dir)) || String(a.ubic).localeCompare(String(b.ubic), 'es', { numeric:true }));
@@ -86,7 +88,7 @@ function svgVigaVC(v, R, sel){
 }
 
 // ─── Pantalla ───
-function paneVigasC(){
+function paneVigasC(pre = ''){
   const X = datosDC(), C = S.m.anexos?.C, ro = esIng() ? '' : 'disabled';
   let aviso = '';
   if(!C?.archivo) aviso = `<div class="note amber">Primero suba el modelo en el Anexo C: de ahí salen las vigas, sus vanos y sus fuerzas. <button type="button" class="btn sm" id="vcIrC">→ Ir al Anexo C</button></div>`;
@@ -102,10 +104,10 @@ function paneVigasC(){
     ${esIng() && C?.archivo ? `<div class="nav-btns" style="margin-top:8px"><button type="button" class="btn sm pri" id="vcCrear">${X.vigas.length ? '🔄 Actualizar desde el modelo' : 'Crear las vigas desde el modelo'}</button>
       ${X.vigas.length ? '<button type="button" class="btn sm" id="vcPropTodas" title="Vuelve a proponer las barras y estribos de todas las vigas">Proponer refuerzo en todas</button>' : ''}</div>` : ''}
     <p class="hint" style="margin-top:6px">Las vigas se agrupan por eje y nivel con todos sus vanos (entre columnas). Combinaciones de resistencia: las escogidas en el Anexo C (${(C?.modelo?.fuerzas?.res || []).length}).</p></div>`;
-  if(!X.vigas.length){ pane(aviso + gen + `<p class="hint">Aún no hay vigas.</p>`); activarVC(X); return; }
+  if(!X.vigas.length){ pane(pre + aviso + gen + `<p class="hint">Aún no hay vigas.</p>`); activarTabsD(); activarVC(X); return; }
   if(!selVC || !X.vigas.some(v => v.id === selVC)) selVC = X.vigas[0].id;
-  pane(aviso + gen + `<div class="d-grid"><div class="d-lista" id="vcLista">${listaVC(X)}</div><div id="vcEd"></div></div>`);
-  pintarEdVC(X); activarVC(X);
+  pane(pre + aviso + gen + `<div class="d-grid"><div class="d-lista" id="vcLista">${listaVC(X)}</div><div id="vcEd"></div></div>`);
+  activarTabsD(); pintarEdVC(X); activarVC(X);
 }
 function listaVC(X){
   let h = '', niv = null;
@@ -190,8 +192,8 @@ function activarVC(X){
   on('#vcIrC', () => renderWS('C')); on('#vcCrear', crearVC);
   on('#vcPropTodas', () => { if(!confirm('Esto reemplaza las barras y estribos escritos en todas las vigas por la propuesta de la app. ¿Seguir?')) return;
     for(const v of X.vigas){ const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; } calcVC(X, v); }
-    guardarMemoria(); paneVigasC(); });
-  $$('[data-vcx]').forEach(i => i.onchange = () => { X[i.dataset.vcx] = i.value; for(const v of X.vigas) calcVC(X, v); guardarMemoria(); paneVigasC(); });
+    guardarMemoria(); paneAnexoD(); });
+  $$('[data-vcx]').forEach(i => i.onchange = () => { X[i.dataset.vcx] = i.value; for(const v of X.vigas) calcVC(X, v); guardarMemoria(); paneAnexoD(); });
   $$('[data-selv]').forEach(b => b.onclick = () => { selVC = b.dataset.selv; vanoVC = 0; $('#vcLista').innerHTML = listaVC(X); activarVC(X); pintarEdVC(X); });
 }
 function activarEdVC(X, v){
@@ -205,5 +207,5 @@ function activarEdVC(X, v){
     re(); });
   $$('[data-vcs]').forEach(i => i.onchange = () => { (v.vanos[vanoVC] = v.vanos[vanoVC] || {})[i.dataset.vcs] = i.value.trim(); re(); });
   const p = $('#vcProp'); if(p) p.onclick = () => { const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(!P) return toast('Falta b y h.'); v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; re(); };
-  const dl = $('#vcDel'); if(dl) dl.onclick = () => { if(!confirm(`¿Eliminar ${v.nom}?`)) return; X.vigas = X.vigas.filter(q => q !== v); selVC = X.vigas[0]?.id; guardarMemoria(); paneVigasC(); };
+  const dl = $('#vcDel'); if(dl) dl.onclick = () => { if(!confirm(`¿Eliminar ${v.nom}?`)) return; X.vigas = X.vigas.filter(q => q !== v); selVC = X.vigas[0]?.id; guardarMemoria(); paneAnexoD(); };
 }

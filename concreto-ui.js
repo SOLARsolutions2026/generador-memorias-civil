@@ -298,7 +298,7 @@ const STEPS_CON = () => [...STEPS.filter(s => ['ficha','revisiones','portada'].i
   { id:'B', ph:'Cálculos', n:'B', t:'Anexo B — FHE', s:'Sismo de varios pisos' },
   { id:'K', ph:'Cálculos', n:'∑', t:'Combinaciones', s:'Irregularidades y NSR-10 B.2' },
   { id:'C', ph:'Cálculos', n:'C', t:'Anexo C — Modelo', s:'Modelo, fuerzas y derivas por piso' },
-  { id:'DV', ph:'Cálculos', n:'D', t:'Anexo D — Vigas', s:'Flexión, cortante y requisitos sísmicos' }];
+  { id:'DV', ph:'Cálculos', n:'D', t:'Anexo D — Elementos', s:'Zapatas, amarres, columnas, vigas, entrepisos y metálicos' }];
 
 // Pestañas como el Anexo A del diseño metálico (pedido de Amo 29-dic)
 const TABS_CA = { muerta:'Carga muerta', viva:'Carga viva', pp:'Peso propio del modelo', res:'Resumen para el modelo' };

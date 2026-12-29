@@ -240,7 +240,11 @@ function activarOrdenar(D){
 
 function paneAnexoD(){
   const D = datosD(), C = S.m.anexos?.C, Fz = C?.modelo?.fuerzas;
-  const tabs = { met:`Elementos metálicos (${D.met.length})`, zap:`Concreto: zapatas (${D.zap.length})`, ped:`Concreto: pedestales (${D.ped.length})` };
+  const con = S.m.tipo === 'concreto';
+  // Pórtico de concreto (orden de Amo 29-dic): zapatas, vigas de amarre, columnas, vigas de entrepiso, entrepisos, metálicos y pedestales (cubierta metálica)
+  const tabs = con ? { zap:`Zapatas (${D.zap.length})`, amarre:'Vigas de amarre', col:'Columnas', vig:`Vigas de entrepiso (${(S.m.anexos?.DC?.vigas || []).length})`, ent:'Entrepisos', met:`Elementos metálicos (${D.met.length})`, ped:`Pedestales (${D.ped.length})` }
+    : { met:`Elementos metálicos (${D.met.length})`, zap:`Concreto: zapatas (${D.zap.length})`, ped:`Concreto: pedestales (${D.ped.length})` };
+  if(con && !tabs[tabD]) tabD = 'zap';
   if(S.m.tipo === 'verificacion' && S.m.anexos?.her){   // verificación puntual: solo las pestañas de las herramientas escogidas
     const h = S.m.anexos.her; if(!h.some(k => ['metal','placa','vc'].includes(k))) delete tabs.met; if(!h.some(k => ['zapata','placa'].includes(k))){ delete tabs.zap; if(!h.includes('placa')) delete tabs.ped; }
     if(h.includes('placa') && !h.includes('zapata')) delete tabs.zap;
@@ -251,6 +255,8 @@ function paneAnexoD(){
   if(C?.modelo && (C.modelo.lector || 1) < 2) h += `<div class="note" style="background:#fef2f2;border-left:3px solid #b91c1c;color:#991b1b"><b>Las fuerzas pueden estar incompletas:</b> el modelo se leyó con una versión de la app que solo tomaba las combinaciones con sismo. Vuelva a leerlo en el <a href="#/m/${S.m.id}/C" data-irc>Anexo C</a> (botón «🔄 Volver a leer el modelo») y luego revise estos elementos.</div>`;
   if(bOn && C?.modelo) h += dr?.ok ? (dr.cumple ? '' : `<div class="note" style="background:#fef2f2;border-left:3px solid #b91c1c;color:#991b1b"><b>Las derivas no cumplen</b> (máx. ${fx(dr.max * 100, 2)} % &gt; 1 %): revisa el modelo antes de diseñar los elementos. <a href="#/m/${S.m.id}/C" data-irc>Ver C-8 Derivas</a></div>`)
     : `<div class="note amber">Aún no revisas las derivas: hazlo en el <a href="#/m/${S.m.id}/C" data-irc>Anexo C → Resultados → C-8 Derivas</a> antes de diseñar.</div>`;
+  if(con && tabD === 'vig') return paneVigasC(h);
+  if(con && ['amarre', 'col', 'ent'].includes(tabD)){ pane(h + `<div class="card"><div class="ct">${tabs[tabD]}</div><p class="hint">En construcción: la armamos con su plantilla de Excel, como las vigas de entrepiso.</p></div>`); activarTabsD(); return; }
   if(tabD !== 'met') return paneConcreto(tabD, h);
   const sel = D.met.find(e => e.id === selMet) || D.met[0]; selMet = sel?.id || null;
   h += `<div class="d-grid"><div class="d-lista">
