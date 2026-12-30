@@ -11,7 +11,16 @@ function sisCol(){
   return NIV_SIS_CL[a] >= NIV_SIS_CL[b] ? a : b;
 }
 const datosCol = (X, c) => ({ forma:c.forma, b:c.b, h:c.h, D:c.D, rec:X.rec, fc:c.fc || X.fc, fy:X.fy, barE:c.barE, barI:c.barI, nb:c.nb, nh:c.nh, n:c.n,
-  est:c.est || X.est, conf:c.conf, ramasB:c.ramasB, ramasH:c.ramasH, sLo:c.sLo, sC:c.sC, s0:c.s0, lu:c.lu, k:c.k, pDelta:c.pDelta });
+  est:c.est || X.est, conf:c.conf, ramasB:c.ramasB, ramasH:c.ramasH, sLo:c.sLo, sC:c.sC, s0:c.s0, lu:c.lu, k:c.k, pDelta:c.pDelta, amp:ampPisoCol(X, c) });
+// ΣPu por combinación y ΣPc de las columnas del mismo piso, para δs (C.10.10.7)
+function ampPisoCol(X, c){
+  const L = (X.cols || []).filter(q => q.piso === c.piso && (q.filas || []).length); if(!L.length) return null;
+  const sumPu = {}; let sB = 0, sH = 0;
+  for(const q of L){ const m = {}; for(const f of q.filas) m[f.c] = Math.max(m[f.c] ?? 0, f.P);
+    for(const [k, v] of Object.entries(m)) sumPu[k] = (sumPu[k] || 0) + Math.max(0, v);
+    const pc = ColumnasC.pcCol({ forma:q.forma, b:q.b, h:q.h, D:q.D, fc:q.fc || X.fc, lu:q.lu, k:q.k }); if(pc){ sB += pc.b; sH += pc.h; } }
+  return { sumPu, sumPcB:sB, sumPcH:sH, nCol:L.length };
+}
 function calcCol(X, c){
   const R = ColumnasC.disenar(datosCol(X, c), c.filas || [], sisCol());
   c.res = R.ok ? { ok:true, ratio:R.ratio, cumple:R.cumple, malos:R.malos } : { ok:false, error:R.err };
@@ -145,10 +154,11 @@ function pintarEdCol(X){
   const top = [...R.R].sort((a, b) => b.r - a.r).slice(0, 6);
   const malF = R.chk.filter(q => q.g === 'flex' && !q.ok);
   h += `<div class="card"><div class="ct">Flexocompresión · combinaciones que controlan</div><div class="tw"><table class="t">
-    <thead><tr><th>Combinación</th><th>Extremo</th><th class="n">Pu (kN)</th><th class="n">Mub (kN·m)</th><th class="n">Muh (kN·m)</th><th>Método</th><th>Relación</th></tr></thead>
-    <tbody>${top.map(f => `<tr${f === R.gob ? ' class="cl-gob"' : ''}><td>${esc(f.c)}</td><td>${esc(f.pos)}</td><td class="n">${fx(f.P, 1)}</td><td class="n">${fx(Math.abs(f.Mb), 1)}</td><td class="n">${fx(Math.abs(f.Mh), 1)}</td><td>${esc(f.met)}</td>
+    <thead><tr><th>Combinación</th><th>Extremo</th><th class="n">Pu (kN)</th><th class="n">Mub (kN·m)</th><th class="n">Muh (kN·m)</th>${R.amp ? '<th class="n">δ b / h</th>' : ''}<th>Método</th><th>Relación</th></tr></thead>
+    <tbody>${top.map(f => `<tr${f === R.gob ? ' class="cl-gob"' : ''}><td>${esc(f.c)}</td><td>${esc(f.pos)}</td><td class="n">${fx(f.P, 1)}</td><td class="n">${fx(Math.abs(f.Mb), 1)}</td><td class="n">${fx(Math.abs(f.Mh), 1)}</td>${R.amp ? `<td class="n">${fx(f.dB, 2)} / ${fx(f.dH, 2)}</td>` : ''}<td>${esc(f.met)}</td>
       <td>${okPVC(f.r <= 1, f.r)}${f === R.gob && f.r > 1 && esIng() ? bulbHTML(sugCol(X, c, malF.length ? malF : [{ t:'Flexocompresión', g:'flex' }])) : ''}</td></tr>`).join('')}</tbody></table></div>
-    <p class="hint">φPn,máx = ${R.circ && c.conf === 'esp' ? '0.85' : '0.80'}·φ·Po = ${fx(R.dgB.phiPnMax, 0)} kN (C.10.3.6) · ρ = ${fx(R.rho * 100, 2)} % · As = ${fx(R.B.Ast, 0)} mm² · k·lu/r = ${fx(R.esb, 1)} · ${R.R.length} filas del modelo revisadas.</p></div>`;
+    <p class="hint">φPn,máx = ${R.circ && c.conf === 'esp' ? '0.85' : '0.80'}·φ·Po = ${fx(R.dgB.phiPnMax, 0)} kN (C.10.3.6) · ρ = ${fx(R.rho * 100, 2)} % · As = ${fx(R.B.Ast, 0)} mm² · k·lu/r = ${fx(R.esb, 1)} · ${R.R.length} filas del modelo revisadas.</p>
+    ${R.amp ? `<div class="note amber">Columna esbelta (k·lu/r = ${fx(R.esb, 1)} > 22) y el modelo no incluye P-Δ: los momentos de la tabla ya están amplificados (C.10.10.7). δs = 1/(1 − ΣPu/(0.75·ΣPc)) con las ${R.amp.nCol} columnas de «${esc(c.piso || 'este piso')}» (ΣPc = ${fx(R.amp.sPcB, 0)} kN en b y ${fx(R.amp.sPcH, 0)} kN en h; EI = 0.4·Ec·Ig), máx. ${fx(R.amp.dsMax, 2)}${R.amp.dnsMax > 1 ? `; a lo largo de la columna δns máx. ${fx(R.amp.dnsMax, 2)} (Cm = 1)` : ''}. Se amplifica el momento total, del lado seguro.</div>` : ''}</div>`;
   h += `<div class="card"><div class="ct">Cortante y confinamiento</div><div class="tw"><table class="t">
     <thead><tr><th>Zona</th><th class="n">Vu,b (kN)</th><th class="n">Vu,h (kN)</th><th class="n">s calculado</th><th>s constructivo (mm)</th><th class="n">φVn b / h</th><th>Resultado</th></tr></thead><tbody>
     ${R.zonas.map((z, i) => { const key = R.zonas.length > 1 && i === 0 ? 'sLo' : 'sC', mal = R.chk.filter(q => q.zona === z.nom && !q.ok);
@@ -174,7 +184,8 @@ function sugCol(X, c, malos){
   const sig = k => { const L = Object.keys(ColumnasC.BAR), i = L.indexOf(k); return L[Math.min(L.length - 1, i + 1)]; };
   if(malos.some(q => q.g === 'flex')) prueba(`Barras ${sig(base.barE || base.barI)} en vez de ${base.barE || base.barI}`, { barE:sig(base.barE || base.barI), barI:sig(base.barI) });
   if(malos.some(q => q.g === 'cort' || q.g === 'sis')){ prueba('Estribo #4', { est:'#4' }); if(c.forma !== 'circ') prueba('Una rama más en cada sentido', { ramasB:+base.ramasB + 1, ramasH:+base.ramasH + 1 }); }
-  if(malos.some(q => q.g === 'esb')) prueba('Marcar «El modelo incluye P-Δ» (si de verdad lo incluye)', { pDelta:true });
+  if(malos.some(q => q.g === 'esb')){ prueba('Marcar «El modelo incluye P-Δ» (si de verdad lo incluye)', { pDelta:true });
+    for(const d of [50, 100]) prueba(c.forma === 'circ' ? `Diámetro D + ${d} mm (hay que cambiarlo también en el modelo)` : `Sección ${+base.b + d} × ${+base.h + d} mm (hay que cambiarla también en el modelo)`, c.forma === 'circ' ? { D:+base.D + d } : { b:+base.b + d, h:+base.h + d }); }
   if(c.forma === 'circ') prueba(`Diámetro ${+base.D + 50} mm (hay que cambiarlo también en el modelo)`, { D:+base.D + 50 });
   else prueba(`Sección ${+base.b + 50}×${+base.h + 50} mm (hay que cambiarla también en el modelo)`, { b:+base.b + 50, h:+base.h + 50 });
   const cum = ops.filter(o => o.todo); if(cum.length) cum[0].mejor = true;

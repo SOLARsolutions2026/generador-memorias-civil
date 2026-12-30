@@ -101,6 +101,32 @@ function relFila(s, dgB, dgH, Pu, Mb, Mh){
 }
 
 // ─── Diseño completo de una columna ───
+// ─── C9b Amplificación de momentos (C.10.10.6 y C.10.10.7), pórticos no arriostrados ───
+// Pc = π²·EI/(k·lu)² con EI = 0.4·Ec·Ig/(1 + βd) (C.10.10.6.1); Ig del eje: 'b' = peralte a lo largo de b → h·b³/12
+function pcCol(s){
+  const circ = s.forma === 'circ', fc = num(s.fc, 21), b = circ ? num(s.D) : num(s.b), h = circ ? num(s.D) : num(s.h), lu = num(s.lu) * 1000, k = num(s.k, 1), bd = num(s.betaD, 0);
+  if(!(b > 0 && h > 0 && lu > 0)) return null;
+  const Ec = 4700 * Math.sqrt(fc), Ig = e => circ ? Math.PI * Math.pow(b, 4) / 64 : e === 'b' ? h * b * b * b / 12 : b * h * h * h / 12;
+  const pc = (e, kk) => Math.PI * Math.PI * 0.4 * Ec * Ig(e) / (1 + bd) / Math.pow(kk * lu, 2) / 1000;   // kN
+  return { b:pc('b', k), h:pc('h', k), b1:pc('b', 1), h1:pc('h', 1) };
+}
+// s.amp = { sumPu:{combo: ΣPu del piso}, sumPcB, sumPcH, nCol } (lo arma la pantalla con las columnas del mismo piso); sin él, la columna sola
+function ampMomentos(s, filas, b, h, lu, circ, fc, Ag){
+  const k = num(s.k, 1), r = e => circ ? 0.25 * b : 0.3 * (e === 'b' ? b : h);
+  const esb = Math.max(k * lu / r('b'), k * lu / r('h'));
+  if(!(esb > 22) || s.pDelta || !(lu > 0)) return null;
+  const pc = pcCol(s); if(!pc) return null;
+  const A = s.amp || {}, sPcB = num(A.sumPcB) || pc.b, sPcH = num(A.sumPcH) || pc.h;
+  let dsMax = 1, dnsMax = 1, dTot = 1;
+  const ds = (f, e) => { const sPu = A.sumPu?.[f.c] ?? Math.max(0, f.P), q = sPu / (0.75 * (e === 'b' ? sPcB : sPcH)); return q >= 0.99 ? 99 : Math.max(1, 1 / (1 - q)); };
+  // a lo largo del elemento (C.10.10.7.4 → C.10.10.6): si lu/r > 35/√(Pu/(f'c·Ag)), δns con Cm = 1 y k = 1 (lado seguro)
+  const dns = (f, e) => { const P = Math.max(0, f.P); if(!(P > 0)) return 1; const lim = 35 / Math.sqrt(P * 1000 / (fc * Ag)); if(!(lu / r(e) > lim)) return 1;
+    const q = P / (0.75 * (e === 'b' ? pc.b1 : pc.h1)); return q >= 0.99 ? 99 : Math.max(1, 1 / (1 - q)); };
+  const del = (f, e) => { const a = ds(f, e), c = dns(f, e), t = a * c; dsMax = Math.max(dsMax, a); dnsMax = Math.max(dnsMax, c); dTot = Math.max(dTot, t); return t; };
+  for(const f of filas){ del(f, 'b'); del(f, 'h'); }
+  return { del, dsMax, dnsMax, dTot, pc, sPcB, sPcH, nCol:num(A.nCol) || 1, esb };
+}
+
 // s = { forma rect|circ, b, h, D, rec, fc, fy, barE, barI, nb, nh, n, est, conf est|esp, ramasB, ramasH, sLo, sC, paso, lu [m], k, pDelta, s0 }
 // filas = [{ c, pos, P (+ compresión, kN), Mb, Mh (kN·m), Vb, Vh (kN) }]  (Mb: peralte a lo largo de b, Vb: cortante a lo largo de b)
 function disenar(s, filas, sis){
@@ -111,8 +137,11 @@ function disenar(s, filas, sis){
   const B = barras(s), dgB = diagrama(s, 'b'), dgH = circ ? dgB : diagrama(s, 'h'), Ag = dgB.Ag;
   const chk = [], add = (g, t, dem, cap, ok, o) => chk.push({ g, t, dem, cap, ok, ...(o || {}) });
   const esp = circ && s.conf === 'esp', [de, Ae] = bar(s.est);
-  // C6/C7: cada fila
-  const R = filas.map(f => { const q = relFila(s, dgB, dgH, f.P, Math.abs(f.Mb), Math.abs(f.Mh)); return { ...f, ...q }; });
+  // C9b amplificación de momentos (31-dic, pedido de Amo): si k·lu/r > 22 y el modelo no incluye P-Δ
+  const amp = ampMomentos(s, filas, b, h, lu, circ, fc, Ag);
+  // C6/C7: cada fila (con los momentos amplificados si aplica)
+  const R = filas.map(f => { const dB = amp ? amp.del(f, 'b') : 1, dH = amp ? amp.del(f, 'h') : 1;
+    const q = relFila(s, dgB, dgH, f.P, Math.abs(f.Mb) * dB, Math.abs(f.Mh) * dH); return { ...f, Mb0:f.Mb, Mh0:f.Mh, Mb:Math.abs(f.Mb) * dB, Mh:Math.abs(f.Mh) * dH, dB, dH, ...q }; });
   const gob = R.reduce((a, q) => q.r > a.r ? q : a, R[0]);
   add('flex', `Flexocompresión (${gob.met}) — ${gob.c}${gob.pos ? ' · ' + gob.pos : ''}`, gob.r, 1, gob.r <= 1 + 1e-9, { ratio:gob.r, u:'', ref:'C.10.3 / C.10.2', fmt:2, inv:true });
   // C8 cuantía
@@ -127,8 +156,13 @@ function disenar(s, filas, sis){
   // C9 esbeltez (C.10.10.1): k·lu/r ≤ 22 (pórtico no arriostrado); r = 0.3·dimensión (0.25·D circular)
   const k = num(s.k, 1), rB = circ ? 0.25 * b : 0.3 * b, rH = circ ? 0.25 * h : 0.3 * h, esb = Math.max(k * lu / rB, k * lu / rH);
   const pD = !!s.pDelta;
-  add('esb', `Esbeltez k·lu/r ≤ 22${pD ? ' (el modelo incluye P-Δ)' : ''}`, esb, 22, esb <= 22 || (pD && esb <= 100), { u:'', fmt:1, inv:true, ref:'C.10.10.1',
-    nota:esb > 22 && !pD ? 'hay que considerar los efectos de segundo orden: active P-Δ en el modelo (y marque la casilla) o amplifique los momentos (C.10.10.7)' : esb > 100 ? 'con k·lu/r > 100 se exige análisis de segundo orden (C.10.10.1)' : '' });
+  add('esb', `Esbeltez k·lu/r ≤ ${amp ? 100 : 22}${pD ? ' (el modelo incluye P-Δ)' : amp ? ' (con momentos amplificados)' : ''}`, esb, amp || pD ? 100 : 22, esb <= 22 || ((pD || amp) && esb <= 100), { u:'', fmt:1, inv:true, ref:amp ? 'C.10.10.1 / C.10.10.7' : 'C.10.10.1',
+    nota:esb > 100 ? 'con k·lu/r > 100 se exige análisis de segundo orden (C.10.10.1)' : amp ? `δs máx. ${amp.dsMax.toFixed(2)}${amp.dnsMax > 1 ? ` · δns máx. ${amp.dnsMax.toFixed(2)}` : ''}` : '' });
+  if(amp){
+    add('esb', 'Amplificación del pórtico δs ≤ 1.5', amp.dsMax, 1.5, amp.dsMax <= 1.5, { u:'', fmt:2, inv:true, ratio:amp.dsMax / 1.5, ref:'C.10.10.7',
+      nota:amp.dsMax > 1.5 ? 'con δs > 1.5 hay que hacer el análisis de segundo orden: active P-Δ en el modelo y marque la casilla' : `ΣPu/(0.75ΣPc) del piso (${amp.nCol} columna${amp.nCol === 1 ? '' : 's'}) con EI = 0.4·Ec·Ig/(1 + βds)` });
+    add('esb', 'Momento de segundo orden ≤ 1.4 × el de primer orden', amp.dTot, 1.4, amp.dTot <= 1.4, { u:'', fmt:2, inv:true, ratio:amp.dTot / 1.4, ref:'C.10.10.2.1', nota:'si no cumple: rigidice el pórtico (secciones más grandes)' });
+  }
   // C10 cortante: Vc con la carga axial, Ve por capacidad
   const Pmin = Math.min(...filas.map(f => f.P)), Pmax = Math.max(...filas.map(f => f.P));
   const zonas = [], cort = [];
@@ -203,7 +237,7 @@ function disenar(s, filas, sis){
   const ratio = Math.max(gob.r, ...zonas.map(z => z.ratio));
   const malos = chk.filter(c => !c.ok);
   const s0v = conf ? (numO(s.s0) ?? Math.min(50, Math.floor(so / 2 / 5) * 5)) : null;
-  return { ok:true, s0:s0v, circ, b, h, Ag, B, rho, dgB, dgH, R, gob, zonas, chk, ratio, cumple:!malos.length, malos:malos.length, Lo, so, sFuera, sAsh, VeB, VeH, sinVc, esb, lu, hx };
+  return { ok:true, s0:s0v, circ, b, h, Ag, B, rho, dgB, dgH, R, gob, zonas, chk, ratio, cumple:!malos.length, malos:malos.length, Lo, so, sFuera, sAsh, VeB, VeH, sinVc, esb, lu, hx, amp:amp ? { dsMax:amp.dsMax, dnsMax:amp.dnsMax, dTot:amp.dTot, pc:amp.pc, sPcB:amp.sPcB, sPcH:amp.sPcH, nCol:amp.nCol } : null };
 }
 
 // ─── Propuesta (C14): diámetro y número de barras + estribos ───
@@ -300,6 +334,6 @@ function leerColumnas(texto, op = {}){
   return { cols:res, n:cols.length, otras:fr.filter(f => f.fn === 'col' && !okSec(f.s)).length, hayFuerzas:!!(T['ELEMENT FORCES - FRAMES'] || []).length };
 }
 
-const api = { BAR, barras, diagrama, phiMnEn, pnEn, relFila, disenar, proponer, leerColumnas, beta1 };
+const api = { BAR, barras, diagrama, pcCol, phiMnEn, pnEn, relFila, disenar, proponer, leerColumnas, beta1 };
 if(typeof module !== 'undefined') module.exports = api; else root.ColumnasC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

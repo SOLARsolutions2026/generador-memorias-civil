@@ -14,7 +14,7 @@ function sisVC(v){
   const K = S.m.anexos?.K, B = S.m.anexos?.B; if(!K || B?.aplica === false) return '';
   return VigasC.sisDe(v.dir === 'Y' && K.dosSis ? (K.sisY || K.sisR) : K.sisR);
 }
-const datosVigaVC = (X, v) => ({ b:v.b, h:v.h, rec:X.rec, fc:v.fc || X.fc, fy:X.fy, fyt:X.fy, est:v.est || X.est, ramas:v.ramas || X.ramas, s0:v.s0, sup:v.sup, inf:v.inf, vanos:v.vanos || [] });
+const datosVigaVC = (X, v) => ({ b:v.b, h:v.h, rec:X.rec, fc:v.fc || X.fc, fy:X.fy, fyt:X.fy, est:v.est || X.est, ramas:v.ramas || X.ramas, s0:v.s0, sup:v.sup, inf:v.inf, vanos:v.vanos || [], tor:v.tor, torComp:v.torComp });
 function calcVC(X, v){
   const R = VigasC.disenarViga(datosVigaVC(X, v), v.dem || [], sisVC(v));
   v.res = { ok:!R.err && R.ok !== false, ratio:R.ratio, cumple:R.cumple, malos:R.vanos.reduce((s, q) => s + q.malos, 0) };
@@ -49,7 +49,7 @@ async function crearVC(){
     } else { nuevas++;
       v = { id:'v' + Date.now().toString(36) + (++n), nom:`VG-${n}`, key:w.key, ubic:w.ubic, nivel:w.nivel, nivelId:w.nivelId, z:w.z, dir:w.dir, sec:w.sec,
         bM:w.b, hM:w.h, b:w.b, h:w.h, fc:w.fc, frames:w.frames, dem:w.dem, sup:'', inf:'', s0:50, vanos:w.dem.map(() => ({ supI:'', supD:'', infC:'', sA:'', sC:'' })) };
-      const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; }
+      const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; if(P.tor != null) v.tor = P.tor; }
       X.vigas.push(v); }
     calcVC(X, v);
   }
@@ -164,8 +164,17 @@ function pintarEdVC(X){
       <td><input data-vcs="${key}" value="${esc(vv[key] || '')}" placeholder="${fx(z.sCons, 0)}" style="width:70px" inputmode="decimal" ${ro}/> <span class="hint">${esc(v.est || X.est)} · ${esc(v.ramas || X.ramas)} ramas</span></td>
       <td class="n">${fx(z.phiVn, 1)}</td><td>${okPVC(!malos.length, z.ratio)}${malos.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, malos)) : ''}${malos.length ? `<div class="hint no-t">${malos.map(m => esc(m.t.split(' — ')[0])).join(', ')}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
     <p class="hint">${q.Vsis ? `Cortante por capacidad: Ve = (${sis === 'DES' ? 'Mpr' : 'Mn'}₁ + ${sis === 'DES' ? 'Mpr' : 'Mn'}₂)/ln + Vg = ${fx(q.Vsis, 1)} + ${fx(q.Vg, 1)} kN (${sis === 'DES' ? 'C.21.5.4, 1.25fy' : 'C.21.3.3, fy'}).${d.vgSeg ? ' Vg sale del mayor cortante sin sismo (lado seguro): exporte los patrones de muerta y viva para afinarlo.' : ''} ` : ''}Vacío = la app baja la separación calculada a un múltiplo de 25 mm.</p></div>`;
-  const otros = q.chk.filter(c => ['sis', 'def'].includes(c.g) || (c.g === 'cort' && !c.zona));
+  const otros = q.chk.filter(c => ['sis', 'def'].includes(c.g) || (c.g === 'cort' && !c.zona) || (c.g === 'tor' && !q.tor));
   const fmtv = (c, val) => val == null || !isFinite(val) ? '—' : c.fmt === 0 ? fx(val, 0) : c.fmt === 4 ? fx(val, 4) : fx(val, 2);
+  if(q.tor){ const t = q.tor, tc = q.chk.filter(c => c.g === 'tor'), mal = tc.filter(c => !c.ok && !c.aviso);
+    h += `<div class="card"><div class="ct">Torsión · ${esc(d.nom)} ${okPVC(!mal.length, Math.max(0, ...tc.filter(c => c.ratio != null && isFinite(c.ratio)).map(c => c.ratio)))}${mal.length && esIng() ? bulbHTML(sugVC(X, v, vanoVC, mal)) : ''}</div>
+      <p class="hint">Tu = ${fx(t.Tu0, 2)} kN·m pasa el umbral φ·0.083√f'c·Acp²/pcp = ${fx(t.Tth, 2)} kN·m (C.11.5.1): la viga lleva refuerzo a torsión con estribos cerrados (gancho de 135°) y barras longitudinales en el perímetro.</p>
+      <div class="fg g4">
+        <div class="f"><label>Tipo de torsión</label><select data-vcv="torComp" ${ro}><option value="">De equilibrio (sin reducir)</option><option value="si" ${v.torComp === 'si' ? 'selected' : ''}>De compatibilidad (C.11.5.2.2)</option></select><div class="hint">Compatibilidad: la viga se puede fisurar y redistribuir; Tu se limita a ${fx(t.Tred, 2)} kN·m</div></div>
+        <div class="f"><label>Barras de torsión por cara lateral</label><input data-vcv="tor" value="${esc(v.tor || '')}" placeholder="2#4" ${ro}/><div class="hint">Se suman al sobrante del acero de flexión</div></div>
+        <div class="f"><label>At/s por rama</label><div class="in-ro">${fx(t.Ats, 3)} mm²/mm</div></div>
+        <div class="f"><label>Al requerido</label><div class="in-ro">${fx(t.Al, 0)} mm² (ph = ${fx(t.ph, 0)} mm)</div></div></div>
+      <div class="vc-req" style="margin-top:8px">${tc.map(c => `<div class="${c.ok ? 'ok' : c.aviso ? 'av' : 'no'}"><span>${c.ok ? '✓' : c.aviso ? '⚠' : '✗'}</span><div>${esc(c.t)}<small>${c.inv ? `${fmtv(c, c.dem)} ≤ ${fmtv(c, c.cap)}` : `${fmtv(c, c.cap)} ≥ ${fmtv(c, c.dem)}`} ${esc(c.u || '')} · ${esc(c.ref)}${c.nota ? ' · ' + esc(c.nota) : ''}</small></div></div>`).join('')}</div></div>`; }
   h += `<div class="card"><div class="ct">Requisitos${sis ? ` del sistema ${sis}` : ''} y revisiones · ${esc(d.nom)}</div>
     <div class="vc-req">${otros.map(c => `<div class="${c.ok ? 'ok' : c.aviso ? 'av' : 'no'}"><span>${c.ok ? '✓' : c.aviso ? '⚠' : '✗'}</span><div>${esc(c.t)}<small>${c.inv ? `${fmtv(c, c.dem)} ≤ ${fmtv(c, c.cap)}` : `${fmtv(c, c.cap)} ≥ ${fmtv(c, c.dem)}`} ${esc(c.u || '')} · ${esc(c.ref)}${c.nota && !c.ok ? ' · ' + esc(c.nota) : ''}</small></div></div>`).join('') || '<p class="hint">Sin requisitos adicionales.</p>'}</div>
     <details class="d-opc" style="margin-top:8px"><summary>Ver todos los chequeos del tramo (${q.chk.length})</summary><div class="tw"><table class="t"><thead><tr><th>Chequeo</th><th class="n">Demanda / límite</th><th class="n">Capacidad / valor</th><th>Norma</th><th></th></tr></thead><tbody>
@@ -182,6 +191,10 @@ function sugVC(X, v, k, malos){
   if(P) prueba(`Refuerzo propuesto por la app: arriba ${P.sup}, abajo ${P.inf}${P.vanos[k]?.supI ? `, bastón izq. ${P.vanos[k].supI}` : ''}${P.vanos[k]?.supD ? `, bastón der. ${P.vanos[k].supD}` : ''}${P.vanos[k]?.infC ? `, bastón centro ${P.vanos[k].infC}` : ''} (botón «Proponer refuerzo»)`, P);
   if(malos.some(c => c.g === 'cort')){ const s = Math.max(50, Math.min(...v.vanos.map(q => +q.sA || 999)) - 25);
     prueba(`Estribo #4 en vez de ${base.est}`, { est:'#4' }); prueba('4 ramas de estribo', { ramas:4 }); void s; }
+  if(malos.some(c => c.g === 'tor')){ prueba(`Estribo #4 en vez de ${base.est}`, { est:'#4' });
+    for(const t of ['2#4', '2#5', '3#5']) prueba(`Barras de torsión ${t} por cara lateral`, { tor:t });
+    if(base.torComp !== 'si') prueba('Tratarla como torsión de compatibilidad (C.11.5.2.2), si la viga no es necesaria para el equilibrio', { torComp:'si' });
+    for(const db of [50, 100]) prueba(`Ancho b = ${+base.b + db} mm`, { b:+base.b + db }); }
   for(const dh of [50, 100]) prueba(`Altura h = ${+base.h + dh} mm (hay que cambiarla también en el modelo)`, { h:+base.h + dh });
   if(malos.some(c => /bw|Ancho/.test(c.t))) prueba('Ancho b = 300 mm', { b:Math.max(300, +base.b) });
   const cumplen = ops.filter(o => o.todo); if(cumplen.length) cumplen[0].mejor = true;
@@ -192,7 +205,7 @@ function activarVC(X){
   const on = (q, f) => { const el = $(q); if(el) el.onclick = f; };
   on('#vcIrC', () => renderWS('C')); on('#vcCrear', crearVC);
   on('#vcPropTodas', () => { if(!confirm('Esto reemplaza las barras y estribos escritos en todas las vigas por la propuesta de la app. ¿Seguir?')) return;
-    for(const v of X.vigas){ const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; } calcVC(X, v); }
+    for(const v of X.vigas){ const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; if(P.tor != null) v.tor = P.tor; } calcVC(X, v); }
     guardarMemoria(); paneAnexoD(); });
   $$('[data-vcx]').forEach(i => i.onchange = () => { X[i.dataset.vcx] = i.value; for(const v of X.vigas) calcVC(X, v); guardarMemoria(); paneAnexoD(); });
   $$('[data-selv]').forEach(b => b.onclick = () => { selVC = b.dataset.selv; vanoVC = 0; $('#vcLista').innerHTML = listaVC(X); activarVC(X); pintarEdVC(X); });
@@ -207,6 +220,6 @@ function activarEdVC(X, v){
     if(k === 'supI' && vanoVC > 0) v.vanos[vanoVC - 1].supD = vv[k];
     re(); });
   $$('[data-vcs]').forEach(i => i.onchange = () => { (v.vanos[vanoVC] = v.vanos[vanoVC] || {})[i.dataset.vcs] = i.value.trim(); re(); });
-  const p = $('#vcProp'); if(p) p.onclick = () => { const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(!P) return toast('Falta b y h.'); v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; re(); };
+  const p = $('#vcProp'); if(p) p.onclick = () => { const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(!P) return toast('Falta b y h.'); v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; if(P.tor != null) v.tor = P.tor; re(); };
   const dl = $('#vcDel'); if(dl) dl.onclick = () => { if(!confirm(`¿Eliminar ${v.nom}?`)) return; X.vigas = X.vigas.filter(q => q !== v); selVC = X.vigas[0]?.id; guardarMemoria(); paneAnexoD(); };
 }

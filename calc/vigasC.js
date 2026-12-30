@@ -182,10 +182,25 @@ function disenarViga(V, dem, sis){
     const VuAz = Math.max(VuA, VeA), VuCz = Math.max(VuCm, VeC);
     const VcN = Vc0(b, d, fc), Vc0A = sis === 'DES' && Vsis >= 0.5 * VeA ? 0 : VcN;   // C.21.5.4.2
     const est_ = [];
+    // ─ torsión C.11.5 (31-dic, pedido de Amo: calcular el refuerzo si hace falta) ─
+    const Acp = b * h, pcp = 2 * (b + h), Tu0 = num(D.T);
+    const Tth = 0.75 * 0.083 * Math.sqrt(fc) * Acp * Acp / pcp / 1e6;
+    let tor = null;
+    if(Tu0 > Tth + 1e-9){
+      const x1 = b - 2 * rec - de, y1 = h - 2 * rec - de, Aoh = x1 * y1, ph = 2 * (x1 + y1), Ao = 0.85 * Aoh;
+      const comp = V.torComp === 'si', Tred = 0.75 * 0.33 * Math.sqrt(fc) * Acp * Acp / pcp / 1e6;
+      const Tu = comp ? Math.min(Tu0, Tred) : Tu0;
+      const Ats = Tu * 1e6 / (0.75 * 2 * Ao * fyt);            // mm²/mm por rama (θ = 45°)
+      const Al0 = Ats * ph * fyt / fy, AlMin = Math.max(0, 0.42 * Math.sqrt(fc) * Acp / fy - Math.max(Ats, 0.175 * b / fyt) * ph * fyt / fy);
+      tor = { Tu0, Tu, Tth, Tred, comp, x1, y1, Aoh, ph, Ao, Ats, Al0, AlMin, Al:Math.max(Al0, AlMin) };
+    }
     const zonaCalc = (nom, Vu, Vc, sTxt, conf) => {
       let sNec = cortanteZona({ b, d, fc, fyt, Av, s:100, Vu, Vc }).sReq;
       const c0 = cortanteZona({ b, d, fc, fyt, Av, s:100, Vu, Vc });
-      let sLim = c0.smax, sConf = null;
+      let sLim = c0.smax, sConf = null, sT = null;
+      if(tor){   // rama exterior del estribo cerrado: Av/s de cortante repartido en las ramas + At/s de torsión (C.11.5.3.8)
+        const Avs = Math.max(0, Vu / 0.75 - Vc) * 1000 / (fyt * d), Ab = BAR[est][1];
+        sT = Ab / (Avs / ramas + tor.Ats); sNec = Math.min(sNec, sT); sLim = Math.min(sLim, tor.ph / 8, 300); }
       if(conf){ sConf = Math.min(d / 4, 8 * (Math.min(R.supI.dbMin || 99, R.infI.dbMin || 99, R.supD.dbMin || 99)), 24 * de, 300); sLim = Math.min(sLim, sConf); }
       // Av,mín → s ≤ Av·fyt / (máx(0.062√f'c; 0.35)·b)
       const sAvMin = Av * fyt / (Math.max(0.062 * Math.sqrt(fc), 0.35) * b);
@@ -193,7 +208,15 @@ function disenarViga(V, dem, sis){
       const sCons = numO(sTxt) ?? redondearS(sCalc);
       const z = cortanteZona({ b, d, fc, fyt, Av, s:sCons, Vu, Vc });
       const r = Vu / z.phiVn;
-      est_.push({ nom, Vu, Vc, sCalc, sCons, man:numO(sTxt) != null, phiVn:z.phiVn, ratio:r, conf, sConf, smax:z.smax });
+      est_.push({ nom, Vu, Vc, sCalc, sCons, man:numO(sTxt) != null, phiVn:z.phiVn, ratio:r, conf, sConf, smax:z.smax, sT });
+      if(tor){
+        const v1 = Vu * 1000 / (b * d), v2 = tor.Tu * 1e6 * tor.ph / (1.7 * tor.Aoh * tor.Aoh), lhs = Math.hypot(v1, v2), rhs = 0.75 * (Vc * 1000 / (b * d) + 0.66 * Math.sqrt(fc));
+        add('tor', `Sección suficiente (cortante + torsión) — ${nom}`, lhs, rhs, lhs <= rhs + 1e-9, { u:'MPa', ratio:lhs / rhs, ref:'C.11.5.3.1', zona:nom, nota:'si no cumple hay que agrandar la sección' });
+        add('tor', `Estribo cerrado: separación requerida por cortante y torsión — ${nom}`, sCons, sT, sCons <= sT + 0.5, { u:'mm', ratio:sCons / sT, ref:'C.11.5.3.6 / C.11.5.3.8', zona:nom, fmt:0, inv:true, nota:`At/s = ${tor.Ats.toFixed(3)} mm²/mm por rama` });
+        add('tor', `Separación máxima con torsión (ph/8 y 300) — ${nom}`, sCons, Math.min(tor.ph / 8, 300), sCons <= Math.min(tor.ph / 8, 300) + 0.5, { u:'mm', ref:'C.11.5.6.1', zona:nom, fmt:0, inv:true });
+        const AvtMin = Math.max(0.062 * Math.sqrt(fc), 0.35) * b * sCons / fyt;
+        add('tor', `Av + 2At mínimo — ${nom}`, AvtMin, Av, Av >= AvtMin - 1e-6, { u:'mm²', ref:'C.11.5.5.2', zona:nom, fmt:0 });
+      }
       add('cort', `Cortante — ${nom}`, Vu, z.phiVn, r <= 1 + 1e-9, { u:'kN', ratio:r, ref:'C.11.1.1' + (Vsis ? (sis === 'DES' ? ' / C.21.5.4' : ' / C.21.3.3') : ''), zona:nom });
       add('cort', `Vs ≤ 0.66√f'c·bw·d — ${nom}`, Math.max(0, Vu / 0.75 - Vc), z.Vsmax, Vu / 0.75 - Vc <= z.Vsmax + 1e-9, { u:'kN', ref:'C.11.4.7.9', zona:nom });
       add('cort', `Separación máxima — ${nom}`, sCons, z.smax, sCons <= z.smax + 0.5, { u:'mm', ref:'C.11.4.5', zona:nom, fmt:0, inv:true });
@@ -205,8 +228,21 @@ function disenarViga(V, dem, sis){
     if(!voI && !voD) zonaCalc('Centro', VuCz, VcN, v.sC, false);
     if(conf && !voI && !voD) add('sis', 'Primer estribo a ≤ 50 mm de la cara', s0, 50, s0 <= 50, { u:'mm', ref:sis === 'DES' ? 'C.21.5.3.2' : 'C.21.3.4.6', fmt:0, inv:true });
     // torsión (V11): Tu ≤ φ·0.083√f'c·Acp²/pcp → se puede despreciar
-    const Tlim = 0.75 * 0.083 * Math.sqrt(fc) * Math.pow(b * h, 2) / (2 * (b + h)) / 1e6;
-    if(num(D.T) > 0.01) add('cort', 'Torsión despreciable (umbral)', num(D.T), Tlim, num(D.T) <= Tlim, { u:'kN·m', ref:'C.11.5.1', nota:'si no cumple, hay que diseñar la viga a torsión (no lo hace la app)' });
+    if(Tu0 > 0.01 && !tor) add('tor', 'Torsión despreciable (umbral)', Tu0, Tth, true, { u:'kN·m', ref:'C.11.5.1', nota:'no hace falta refuerzo a torsión' });
+    if(tor){
+      if(tor.comp) add('tor', 'Torsión de compatibilidad: Tu reducido', tor.Tu0, tor.Tred, true, { u:'kN·m', ref:'C.11.5.2.2', aviso:true, nota:`se diseña con Tu = ${r2(tor.Tu)} kN·m; el momento que se libera debe redistribuirse a los elementos vecinos` });
+      // acero longitudinal: barras de torsión en las caras laterales + lo que sobra del de flexión arriba y abajo en la cara del apoyo
+      const BT = parseBarras(V.tor), lados = 2 * (BT.As || 0);
+      const sob = k => fl[k] && fl[k].Ar != null ? Math.max(0, fl[k].F.As - fl[k].Ar) : 0;
+      const sobra = Math.min(sob('supI') || 0, sob('supD') || sob('supI') || 0) + (fl.infI ? sob('infI') : sob('infC'));
+      tor.AlT = lados; tor.AlSob = sobra;
+      add('tor', 'Acero longitudinal a torsión Al', tor.Al, lados + sobra, lados + sobra >= tor.Al - 1e-6, { u:'mm²', ratio:lados + sobra > 0 ? tor.Al / (lados + sobra) : 99, ref:'C.11.5.3.7 / C.11.5.5.3', fmt:0, nota:`${BT.As ? `${V.tor} por cara lateral (${Math.round(lados)} mm²)` : 'sin barras de torsión en las caras'} + sobrante del acero de flexión (${Math.round(sobra)} mm²)` });
+      const libV = h - 2 * (rec + de) - (R.supI.dbMax || 0) - (R.infI.dbMax || 0), nLado = BT.capas.length ? BT.capas.reduce((m, c) => Math.max(m, c.reduce((q, g) => q + g.n, 0)), 0) : 0;
+      const sepV = libV / (nLado + 1);
+      add('tor', 'Separación de las barras longitudinales en el perímetro ≤ 300 mm', sepV, 300, sepV <= 300 + 0.5, { u:'mm', ref:'C.11.5.6.2', fmt:0, inv:true, nota:sepV > 300 ? `ponga barras en las caras laterales (${Math.ceil(libV / 300) - 1} por cara)` : '' });
+      if(BT.As){ const dbT = BT.dbMin, sMx = Math.max(...est_.map(z => z.sCons)), dbMin = Math.max(0.042 * sMx, 9.5);
+        add('tor', 'Diámetro de las barras de torsión ≥ 0.042s y ≥ #3', dbMin, dbT, dbT >= dbMin - 0.05, { u:'mm', ref:'C.11.5.6.2', fmt:1 }); }
+    }
     // ─ requisitos sísmicos (V12) ─
     const dos = R.supC.capas[0]?.reduce((s, g) => s + g.n, 0) >= 2 && R.infI.capas[0]?.reduce((s, g) => s + g.n, 0) >= 2;
     if(sis) add('sis', 'Al menos 2 barras continuas arriba y abajo', 2, Math.min(SUP.n, INF.n), dos, { u:'barras', ref:sis === 'DES' ? 'C.21.5.2.1' : sis === 'DMO' ? 'C.21.3.4' : 'C.21.2.2', fmt:0 });
@@ -230,7 +266,7 @@ function disenarViga(V, dem, sis){
     const hMin = lDef * 1000 / div;
     add('def', `Altura mínima l/${div} (sin calcular la deflexión)`, hMin, h, h >= hMin - 0.5, { u:'mm', ref:'Tabla C.9.5(a)', fmt:0, aviso:true, nota:'si no cumple hay que calcular la deflexión; tampoco aplica si la viga sostiene muros que se puedan dañar' });
     const malos = chk.filter(c => !c.ok && !c.aviso), ratio = Math.max(0, ...chk.filter(c => c.ratio != null && isFinite(c.ratio)).map(c => c.ratio));
-    out.vanos.push({ k, L, ln, aI:D.aI, aD:D.aD, tipo:D.tipo, d, fl, est:est_, chk, err, Vsis, Mp, Vg, ratio, cumple:!err && !malos.length && chk.every(c => c.ratio == null || isFinite(c.ratio)), malos:malos.length, R });
+    out.vanos.push({ k, L, ln, aI:D.aI, aD:D.aD, tipo:D.tipo, d, fl, est:est_, chk, err, Vsis, Mp, Vg, ratio, cumple:!err && !malos.length && chk.every(c => c.ratio == null || isFinite(c.ratio)), malos:malos.length, R, tor });
   });
   out.ratio = Math.max(0, ...out.vanos.map(v => v.ratio));
   out.cumple = out.vanos.every(v => v.cumple);
@@ -291,6 +327,9 @@ function proponer(V, dem, sis){
     const f = Math.max(...mal.map(c => c.dem / Math.max(c.cap, 1e-6))), A0 = parseBarras(P.inf).As;
     const x = escoger(Math.max(A0 * f * 1.03, A0 + 1), { ...base, nMin:2 }); if(!x || x.txt === P.inf) break; P.inf = x.txt;
     if(/Toda sección/.test(mal[0].t)){ const y = escoger(parseBarras(P.sup).As * f * 1.03, { ...base, nMin:2 }); if(y) P.sup = y.txt; } } }
+  // torsión: barras en las caras laterales si hacen falta (Al o separación ≤ 300 mm en el perímetro)
+  const torMal = T => disenarViga({ ...V, ...P, tor:T }, dem, sis).vanos.some(q => q.chk.some(c => c.g === 'tor' && !c.ok && !c.aviso && /longitudinal|perímetro|Diámetro/.test(c.t)));
+  if(dem.some(D => num(D.T) > 0) && torMal(V.tor || '')){ P.tor = ''; for(const t of ['1#4', '2#4', '2#5', '3#5', '3#6']) if(!torMal(t)){ P.tor = t; break; } }
   return P;
 }
 

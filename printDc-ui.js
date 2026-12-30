@@ -32,7 +32,7 @@ const armVC = (v, q) => VigasC.txtBarras(q?.T?.capas) || '—';
 function vigasPrintSec(L, n){
   const X = datosDC(); if(!X.vigas.length) return '';
   const it = X.vigas.map(v => { const R = calcVC(X, v); return { v, R, nom:v.nom, ratio:R.ratio, ok:!R.err && R.ok !== false, cumple:R.cumple }; });
-  const clave = ({ v, R }) => JSON.stringify([v.b, v.h, v.fc || X.fc, (v.dem || []).length, R.vanos.map(q => [Object.values(q.fl).map(f => VigasC.txtBarras(f.T.capas)), q.est.map(z => z.sCons)])]);
+  const clave = ({ v, R }) => JSON.stringify([v.b, v.h, v.fc || X.fc, (v.dem || []).length, R.vanos.map(q => [Object.values(q.fl).map(f => VigasC.txtBarras(f.T.capas)), q.est.map(z => z.sCons)]), v.tor || '', v.torComp || '']);
   const G = agruparPD(it.filter(x => x.ok), clave), ctl = controlaPD(G);
   const grupoDe = x => G.find(g => g.todos.includes(x));
   let h = `<section class="ax-cont"><h3>${L}-${n} Vigas de entrepiso — NSR-10 Título C</h3>
@@ -46,13 +46,14 @@ function vigasPrintSec(L, n){
       for(const [key, f] of Object.entries(q.fl)){ const c = q.chk.find(c => c.g === 'flex' && c.sk === key && /^Flexión/.test(c.t));
         flex.push([esc(d.nom), esc(f.t), esc(armVC(v, f)), fx(f.Mu, 1), fx(f.F.phiMn, 1), c?.ratio != null ? fx(c.ratio, 3) : '—', q.chk.filter(c => c.sk === key).every(c => c.ok) ? 'Cumple' : '<b>No cumple</b>']); }
       for(const z of q.est) est.push([esc(d.nom), esc(z.nom) + (z.conf ? ' (confinada)' : ''), fx(z.Vu, 1), fx(z.phiVn, 1), `${esc(v.est || X.est)} c/ ${fx(z.sCons, 0)} mm · ${esc(v.ramas || X.ramas)} ramas`, fx(z.ratio, 3), q.chk.filter(c => c.zona === z.nom).every(c => c.ok) ? 'Cumple' : '<b>No cumple</b>']);
-      for(const c of q.chk.filter(c => ['sis', 'def'].includes(c.g) || (c.g === 'cort' && !c.zona))) req.push({ ...c, t:`${d.nom}: ${c.t}` }); });
+      for(const c of q.chk.filter(c => ['sis', 'def'].includes(c.g) || (c.g === 'cort' && !c.zona) || c.g === 'tor')) req.push({ ...c, t:`${d.nom}: ${c.t}` }); });
     const malReq = req.filter(c => !c.ok && !c.aviso);
     h += `<section class="ax-cont"><h4>${L}-${n}.${i + 1} ${esc(v.nom)} — ${esc(v.ubic || '')} · ${esc(v.nivel || '')} · ${esc(v.b)} × ${esc(v.h)} mm${igualesPD(g)}</h4>
       <div class="ax-mapas" style="grid-template-columns:1fr"><figure>${svg}<figcaption>Alzado con la envolvente de momentos y las zonas de estribos</figcaption></figure></div>
       <table class="ax-kv"><tr><td>f'c · fy · recubrimiento</td><td>${esc(v.fc || X.fc)} MPa · ${esc(X.fy)} MPa · ${esc(X.rec)} mm</td></tr>
         <tr><td>Sistema de disipación</td><td>${sis || 'sin requisitos sísmicos'}</td></tr>
         <tr><td>Barras corridas arriba · abajo</td><td>${esc(v.sup || '—')} · ${esc(v.inf || '—')}</td></tr>
+        ${R.vanos.some(q => q.tor) ? `<tr><td>Torsión (C.11.5)</td><td>estribos cerrados con gancho de 135°${v.tor ? ` · ${esc(v.tor)} por cara lateral` : ''}${v.torComp === 'si' ? ' · torsión de compatibilidad (C.11.5.2.2)' : ''}</td></tr>` : ''}
         <tr><td>Elementos del modelo</td><td>${esc(v.frames || '')}</td></tr></table>
       <h4>Flexión</h4>${tbPD(['Tramo', 'Sección', 'Barras', 'Mu [kN·m]', 'φMn [kN·m]', 'Relación', 'Resultado'], flex)}
       <h4>Cortante y estribos</h4>${tbPD(['Tramo', 'Zona', 'Vu [kN]', 'φVn [kN]', 'Colocar', 'Relación', 'Resultado'], est)}
@@ -84,6 +85,7 @@ function colsPrintSec(L, n){
         <tr><td>Refuerzo longitudinal · ρ</td><td>${esc(armCol(c))} · As = ${fx(R.B.Ast, 0)} mm² · ρ = ${fx(R.rho * 100, 2)} %</td></tr>
         <tr><td>Refuerzo transversal</td><td>${esc(c.est || X.est)} ${circ ? (c.conf === 'esp' ? 'en espiral' : 'aros') : `· ${esc(c.ramasB)} ramas ∥ b, ${esc(c.ramasH)} ramas ∥ h`}${R.s0 != null ? ` · primer estribo a ${fx(R.s0, 0)} mm` : ''}</td></tr>
         <tr><td>Altura libre lu · k · k·lu/r</td><td>${esc(c.lu)} m · ${esc(c.k || 1)} · ${fx(R.esb, 1)}${c.pDelta ? ' (el modelo incluye P-Δ)' : ''}</td></tr>
+        ${R.amp ? `<tr><td>Amplificación de momentos (C.10.10.7)</td><td>δs máx. ${fx(R.amp.dsMax, 2)} (ΣPc del piso ${fx(R.amp.sPcB, 0)} / ${fx(R.amp.sPcH, 0)} kN, ${R.amp.nCol} columnas)${R.amp.dnsMax > 1 ? ` · δns máx. ${fx(R.amp.dnsMax, 2)}` : ''}; los momentos de diseño ya están amplificados</td></tr>` : ''}
         <tr><td>φPn,máx · sistema</td><td>${fx(R.dgB.phiPnMax, 0)} kN · ${sis || 'sin requisitos sísmicos'}</td></tr></table>
       <h4>Flexocompresión (combinaciones que controlan de ${R.R.length} revisadas)</h4>${tbPD(['Combinación', 'Extremo', 'Pu [kN]', 'Mub [kN·m]', 'Muh [kN·m]', 'Método', 'Relación'], top.map(f => [esc(f.c), esc(f.pos), fx(f.P, 1), fx(Math.abs(f.Mb), 1), fx(Math.abs(f.Mh), 1), esc(f.met), fx(f.r, 3)]))}
       <h4>Cortante y confinamiento</h4>${tbPD(['Zona', 'Vu,b [kN]', 'Vu,h [kN]', 'Colocar', 'φVn b / h [kN]', 'Relación', 'Resultado'], R.zonas.map(z => [esc(z.nom) + (z.conf ? ' (confinada)' : ''), fx(z.Vb, 1), fx(z.Vh, 1), `${esc(c.est || X.est)} c/ ${fx(z.sCons, 0)} mm`, `${fx(z.phiVnB, 0)} / ${fx(z.phiVnH, 0)}`, fx(z.ratio, 3), R.chk.filter(q => q.zona === z.nom).every(q => q.ok) ? 'Cumple' : '<b>No cumple</b>']))}
