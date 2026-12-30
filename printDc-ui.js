@@ -132,12 +132,12 @@ function entPrintSec(L, n){
   const it = ent.map(e => { const r = calcEP(e); return { e, r, nom:e.nom, ratio:r.ratio, ok:r.ok && !r.pend && !r.chk.some(c => c.falta), cumple:r.cumple }; });
   const campos = { maciza:['dirs', 'bar', 'rec', 'ln', 'tramo', 'nV', 'apExt', 'la', 'lb', 'bA1', 'bA2', 'bB1', 'bB2'], aligerada:['hA', 'hfA', 'bwS', 'bwI', 'sN', 'alig', 'barI', 'barS', 'barL', 'recA', 'ln', 'tramo', 'nV', 'apExt'],
     deck:['luz', 'perf', 't', 'Fy', 'Lv', 'con', 'dP', 'porValle', 'sepV', 'apunt'], colmena:['luz'], placa:['luz'] };
-  const clave = ({ e, r }) => JSON.stringify([r.tipo, r.c?.e, r.c?.hd, r.c?.pfT, r.c?.pfAp, r.c?.tp, (campos[r.tipo] || []).map(k => e[k])]);
+  const clave = ({ e, r }) => JSON.stringify([r.tipo, e.cubModo || '', r.tipo === 'cubierta' ? e.id : '', r.c?.e, r.c?.hd, r.c?.pfT, r.c?.pfAp, r.c?.tp, (campos[r.tipo] || []).map(k => e[k])]);
   const G = agruparPD(it.filter(x => x.ok), clave), ctl = controlaPD(G);
   const grupoDe = x => G.find(g => g.todos.includes(x));
   let h = `<section class="ax-cont"><h3>${L}-${n} Entrepisos — NSR-10 Título C</h3>
     <p>Cada entrepiso se revisa con la carga muerta y la viva de su zona del avalúo de cargas (Anexo A). Las placas de fabricante (placa fácil y lámina de metaldeck) se comparan con las tablas del fabricante; las viguetas metálicas del metaldeck se diseñan como sección cajón de dos perfiles C formados en frío (NSR-10 F.4); las losas macizas con los coeficientes de C.8.3.3 (una dirección) o las Tablas C.13.9 (dos direcciones); y las losas aligeradas como nervios en T según C.8.13. Las deflexiones se revisan con los límites de la Tabla C.9.5(b).</p>
-    ${tbPD(['Entrepiso', 'Nivel · zona', 'Tipo', 'Relación D/C', 'Resultado'], it.map(x => { const g = grupoDe(x); return [`<b>${esc(x.nom)}</b>${g && g.rep !== x ? ` <small>(igual a ${esc(g.rep.nom)})</small>` : ''}`, `${esc(x.r.v?.n || '')} · ${esc(x.r.z?.n || '')}`, esc(TIPO_EP[x.r.tipo] || x.r.tipo || ''), x.ok && x.ratio != null ? fx(x.ratio, 3) : '—', resPD(x.ok, x.cumple)]; }))}
+    ${tbPD(['Entrepiso', 'Nivel · zona', 'Tipo', 'Relación D/C', 'Resultado'], it.map(x => { const g = grupoDe(x); return [`<b>${esc(x.nom)}</b>${g && g.rep !== x ? ` <small>(igual a ${esc(g.rep.nom)})</small>` : ''}`, `${esc(x.r.v?.n || '')} · ${esc(x.r.z?.n || '')}`, esc(TIPO_EP[x.r.tipo] || x.r.tipo || ''), x.ok && x.ratio != null ? fx(x.ratio, 3) : x.r.cubModo === 'anexo' ? 'ver anexo' : '—', x.r.cubModo === 'anexo' && x.ok ? 'Calculada aparte' : resPD(x.ok, x.cumple)]; }))}
     ${notaDetPD(L, ctl)}</section>`;
   G.forEach((g, i) => { const { e, r } = g.rep, full = g === ctl, tipo = r.tipo, M = r.mac, A = r.ali, V = r.vig?.ok ? r.vig : null;
     let fig = '', acero = '', pasos = null;
@@ -146,19 +146,21 @@ function entPrintSec(L, n){
     else if(tipo === 'aligerada' && A?.ok){ fig = svgAligEP(e, A); pasos = A.pasos;
       acero = tbPD(['Posición', 'Mu [kN·m]', 'd [mm]', 'Sección', 'Refuerzo', 'φMn [kN·m]'], A.pos.map(p => [esc(p.nom), p.Mu ? fx(p.Mu, p.malla ? 3 : 2) : '—', fx(p.d, 0), esc(p.sec), p.malla ? esc(p.bar) : `1 ${esc(p.bar)} por nervio`, p.cap != null ? fx(p.cap, p.malla ? 3 : 2) : '—'])); }
     else if(tipo === 'deck'){ fig = svgDeckEP(e, r); pasos = V?.pasos; }
+    else if(tipo === 'cubierta') fig = '';
     else fig = svgCapasCA(datosCA(), r.c);
     const datos = tipo === 'maciza' ? `losa maciza de ${fx(nCA(r.c.e) * 1000, 0)} mm, ${(e.dirs || '2') === '2' ? 'en dos direcciones' : 'en una dirección'}`
       : tipo === 'aligerada' ? `losa aligerada h ${esc(e.hA || 350)} mm, loseta ${esc(e.hfA || 60)} mm, nervios ${esc(e.bwS || 120)}/${esc(e.bwI || 100)} mm cada ${esc(e.sN || 0.8)} m`
       : tipo === 'deck' ? `metaldeck h ${esc(r.c.hd || 100)} mm con viguetas ${V ? `${esc(V.nom)}×${esc(V.t)}` : esc(e.perf)} en cajón cada ${fx(r.luz, 2)} m (${e.con === 'pernos' ? 'con pernos soldados' : 'sin conectores'})`
+      : tipo === 'cubierta' ? (r.cubModo === 'anexo' ? `cubierta liviana calculada aparte — ver anexo${r.anx?.desc ? `: ${esc(r.anx.desc)}` : ''}${(r.anx?.archivos || []).length ? ` (${r.anx.archivos.map(a => esc(a.nombre)).join(', ')})` : ''}` : 'cubierta liviana revisada con sus correas (ver «Verificación de correas de la cubierta»)')
       : esc(TIPO_EP[tipo] || tipo);
     h += `<section class="ax-cont"><h4>${L}-${n}.${i + 1} ${esc(e.nom)} — ${esc(r.v?.n || '')} · ${esc(r.z?.n || '')}${igualesPD(g)}</h4>
       <div class="ax-mapas" style="grid-template-columns:1fr${tipo === 'deck' || tipo === 'aligerada' ? ' 1fr' : ''};align-items:start"><figure>${fig}</figure>
         ${tipo === 'aligerada' ? `<figure>${svgTableroEP({ ...e, dirs:'1', tramo:e.tramo || 'extremo' }, null).replace(/<div class="hint">[\s\S]*?<\/div>/, '')}</figure>` : ''}</div>
       <table class="ax-kv"><tr><td>Entrepiso</td><td>${datos}</td></tr><tr><td>D (con la losa) · L</td><td>${fx(r.Z.D, 2)} · ${fx(r.Z.L, 2)} kN/m²</td></tr></table>
       ${acero}
-      ${chkTbPD(r.chk)}
+      ${r.cubModo === 'anexo' ? '' : chkTbPD(r.chk)}
       ${r.av.map(a => `<p class="ax-nota">${esc(a)}</p>`).join('')}
-      ${boxPD(r.ratio, r.cumple)}
+      ${r.cubModo === 'anexo' ? '' : boxPD(r.ratio, r.cumple)}
       ${full && pasos?.length ? `<h4>Cálculo detallado</h4>${tbPD(['Paso', 'Cálculo'], pasos.map(([a, b]) => [esc(a), esc(b)]))}` : ''}</section>`;
   });
   return h;

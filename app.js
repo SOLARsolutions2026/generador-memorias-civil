@@ -391,6 +391,7 @@ async function abrirMemoria(id, paso){
   if(!esIng()) paso = 'portada';
   if(S.m.tipo === 'revision'){ if(!['revisiones','portada'].includes(paso)) return renderRevision(); return renderWS(paso); }
   if(S.m.tipo === 'paneles') return renderWS(STEPS_PAN().some(s => s.id === paso) ? paso : 'P');
+  if(S.m.tipo === 'concreto' && paso === 'R' && cubCorreasCon()) return renderRevision();
   if(S.m.tipo === 'concreto') return renderWS(STEPS_CON().some(s => s.id === paso) ? paso : 'CA');
   if(S.m.tipo === 'verificacion'){ if(paso === 'R' && modsDe(S.m).includes('R')) return renderRevision(); return renderWS(STEPS_VER(S.m).some(s => s.id === paso) ? paso : 'ficha'); }
   renderWS(STEPS.some(s => s.id === paso && !s.off) ? paso : 'ficha');

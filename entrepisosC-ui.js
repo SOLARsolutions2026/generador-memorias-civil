@@ -43,6 +43,18 @@ function calcEP(e){
       const wA = C.losa, wG = out.ali.wGeo; if(wG > wA * 1.03) out.av.unshift(`Con esta geometría la losa pesa ${fx(wG, 2)} kN/m² y en el Anexo A está con ${fx(wA, 2)} kN/m²: las cargas se quedan cortas. Use el botón «Usar este peso en el Anexo A».`);
       out.wDif = Math.abs(wG - wA) > 0.005; }
     else out.chk.push({ g:'flex', t:out.ali.err, falta:true });
+  } else if(tipo === 'cubierta'){
+    out.cubModo = e.cubModo === 'anexo' ? 'anexo' : 'correas';
+    if(out.cubModo === 'anexo'){ const A = e.anx || {}; out.anx = A;
+      if(!(A.archivos || []).length) out.chk.push({ g:'cub', t:'Suba el PDF con el cálculo de la cubierta (cercha u otra estructura)', falta:true }); }
+    else { const R = S.m.anexos?.R, L = R?.correas || [], ctx = R ? ctxR(R) : null;
+      out.cor = [];
+      if(!L.length || !L.some(c => c.huella)) out.chk.push({ g:'cub', t:'Calcule las correas en «Cubierta — correas»', falta:true });
+      for(const c of L){ if(!c.huella) continue;
+        if(c.huella !== huellaCor(R, c)){ out.chk.push({ g:'cub', t:`${c.nom}: cambiaron los datos, vuelva a calcularla`, falta:true }); continue; }
+        const q = Correas.revisar(R, c, ctx); if(!q.ok){ out.chk.push({ g:'cub', t:`${c.nom}: faltan datos (${q.faltan.join(', ')})`, falta:true }); continue; }
+        out.cor.push({ c, q });
+        out.chk.push({ g:'cub', t:`${c.nom} — ${nomSecCor(c)}`, nota:`L = ${fx(Correas.num(c.L), 2)} m · s = ${fx(Correas.num(c.s), 2)} m`, dem:q.max, cap:1, u:'', ref:c.mat === 'mad' ? 'NSR-10 Título G' : 'NSR-10 F.2 / F.4', ratio:q.max, fmt:2 }); } }
   } else out.pend = true;
   if(tipo === 'deck'){
     const o = { perf:e.perf, t:e.t, Fy:e.Fy, L:e.Lv, s:luz, D:Z.D, Dlosa:C.losa, L_:Z.L, h:c.hd || 100, hr:51, fc:S.m.anexos?.DC?.fc || 21,
@@ -54,9 +66,10 @@ function calcEP(e){
   const cu = out.chk.filter(x => !x.aviso && !x.falta);
   out.ratio = cu.length ? Math.max(...cu.map(x => x.ratio)) : null;
   out.cumple = !out.pend && cu.length > 0 && !out.chk.some(x => x.falta) && out.ratio <= 1 + 1e-9;
+  if(out.cubModo === 'anexo'){ out.ratio = null; out.cumple = !out.chk.some(x => x.falta); }
   return out;
 }
-const resEP = r => !r.ok ? { ok:false, error:r.err } : r.pend ? { ok:false, error:'en construcción' } : r.chk.some(x => x.falta) ? { ok:false, error:'faltan datos' } : { ok:true, ratio:+(r.ratio ?? 0).toFixed(3), cumple:r.cumple };
+const resEP = r => !r.ok ? { ok:false, error:r.err } : r.pend ? { ok:false, error:'en construcción' } : r.chk.some(x => x.falta) ? { ok:false, error:'faltan datos' } : r.cubModo === 'anexo' ? { ok:true, ratio:null, cumple:true, anexo:true } : { ok:true, ratio:+(r.ratio ?? 0).toFixed(3), cumple:r.cumple };
 function estadoEntrepisos(){ const L = S.m.anexos?.DC?.ent || []; if(!L.length) return null; return L.every(e => e.res?.ok && e.res.cumple); }
 
 function crearEPs(X){
@@ -107,10 +120,10 @@ function svgDeckEP(e, r){
   return `<svg viewBox="0 0 340 255" class="vc-svg" style="max-width:340px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px" role="img" aria-label="Corte y planta del metaldeck con sus viguetas">${g}</svg>`;
 }
 function chkTablaEP(r){
-  const G = { flex:r.tipo === 'aligerada' ? 'Flexión (por nervio)' : 'Flexión', cor:r.tipo === 'aligerada' ? 'Cortante del nervio' : 'Cortante', esp:'Espesor', los:'Loseta', rio:'Riostras (viguetas transversales de repartición)', geo:'Requisitos de la losa nervada (C.8.13)', losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
+  const G = { cub:r.cubModo === 'anexo' ? 'Cálculo aparte' : 'Correas de la cubierta', flex:r.tipo === 'aligerada' ? 'Flexión (por nervio)' : 'Flexión', cor:r.tipo === 'aligerada' ? 'Cortante del nervio' : 'Cortante', esp:'Espesor', los:'Loseta', rio:'Riostras (viguetas transversales de repartición)', geo:'Requisitos de la losa nervada (C.8.13)', losa:r.tipo === 'deck' ? 'Lámina' : 'Placa', vig:r.o?.con === 'pernos' && r.vig?.comp ? 'Vigueta (sección compuesta con pernos)' : 'Vigueta (sin conectores)', con:'Etapa de construcción (sin apuntalar)', def:'Deflexiones (Tabla C.9.5(b))' };
   const f = (x, v) => x.fmt === 4 ? fx(v, 4) : x.u === 'm' ? fx(v, 2) : x.u === 'kgf/m²' ? fx(v, 0) : fx(v, x.fmt ?? 2);
   let h = '', gAnt = null;
-  const ord = { losa:0, flex:0, vig:1, cor:1, los:1.5, rio:1.7, con:2, geo:2, esp:2.5, def:3 };
+  const ord = { cub:0, losa:0, flex:0, vig:1, cor:1, los:1.5, rio:1.7, con:2, geo:2, esp:2.5, def:3 };
   for(const x of [...r.chk].sort((a, b) => (ord[a.g] ?? 9) - (ord[b.g] ?? 9))){
     if(x.g !== gAnt){ h += `<tr><td colspan="5" style="font-weight:600;color:#475569;background:#f8fafc">${G[x.g] || ''}</td></tr>`; gAnt = x.g; }
     if(x.falta){ h += `<tr><td colspan="5"><span class="pill pend">!</span> ${esc(x.t)}</td></tr>`; continue; }
@@ -134,6 +147,7 @@ function pintarEdEP(X){
     </div>`;
   if(tipo === 'aligerada'){ h += aligeradaEdHTML(e, r, ro); box.innerHTML = h; const l = document.querySelector(`[data-selep="${e.id}"] .pill`); if(l) l.outerHTML = pillRes(e.res); activarEdEP(X, e); return; }
   if(tipo === 'maciza'){ h += macizaEdHTML(e, r, ro); box.innerHTML = h; const l = document.querySelector(`[data-selep="${e.id}"] .pill`); if(l) l.outerHTML = pillRes(e.res); activarEdEP(X, e); return; }
+  if(tipo === 'cubierta'){ h += cubiertaEdHTML(e, r, ro); box.innerHTML = h; const l = document.querySelector(`[data-selep="${e.id}"] .pill`); if(l) l.outerHTML = pillRes(e.res); activarEdEP(X, e); return; }
   if(r.pend){ h += `<div class="note" style="margin-top:10px">La revisión de la ${esc((TIPO_EP[tipo] || 'losa').toLowerCase())} (C.8.3.3 / Tablas C.13.9 / C.8.13) es la siguiente etapa de esta pestaña.</div></div>`; box.innerHTML = h; activarEdEP(X, e); return; }
   h += `<div class="${tipo === 'deck' ? 'ep-two' : ''}"><div>
     <h4 class="sub"><span class="ep-n">1</span>${tipo === 'deck' ? 'Lámina (tabla del fabricante)' : 'Placa (tabla del fabricante)'}</h4>
@@ -191,6 +205,20 @@ function activarEdEP(X, e){
   $$('[data-epdir]').forEach(b => b.onclick = () => { e.dirs = b.dataset.epdir; re(); });
   if(esIng()) $$('[data-epb]').forEach(g => g.onclick = () => { const k = g.dataset.epb; e[k] = !e[k]; re(); });
   const pa = $('#epPesoA'); if(pa) pa.onclick = () => { const { v } = zonaDeEP(e), r = calcEP(e); if(!v || !r.ali?.ok) return; v.com.wl = +r.ali.wGeo.toFixed(2); toast(`Anexo A: la losa aligerada de ${v.n} quedó con ${fx(v.com.wl, 2)} kN/m².`); re(); };
+  $$('[data-epcub]').forEach(b => b.onclick = () => { e.cubModo = b.dataset.epcub; re(); pintarLateralCon(); });
+  const ir = $('#epIrR'); if(ir) ir.onclick = () => { guardarMemoria(); tabD = 'ent'; ir_(`#/m/${S.m.id}/R`); };
+  const ad = $('#epAnxDesc'); if(ad) ad.oninput = () => { (e.anx = e.anx || { archivos:[] }).desc = ad.value; guardarMemoria(); };
+  $$('[data-epaver]').forEach(b => b.onclick = async () => { const a = e.anx.archivos[+b.dataset.epaver]; const u = await urlDe(a.path); if(u) window.open(u, '_blank', 'noopener'); });
+  $$('[data-epadel]').forEach(b => b.onclick = async () => { const L = e.anx.archivos, a = L[+b.dataset.epadel]; if(!confirm(`¿Quitar «${a.nombre}»?`)) return;
+    try{ await sb.storage.from(BUCKET).remove([a.path]); }catch(er){ console.warn(er); } L.splice(+b.dataset.epadel, 1); re(); });
+  const su = $('#epAnxSub'); if(su) su.onclick = async () => {
+    const fs = (await elegirArchivos('application/pdf,.pdf')).filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'); if(!fs.length) return;
+    const A = e.anx = e.anx || { archivos:[] }; A.archivos = A.archivos || [];
+    for(const f of fs){ if(f.size > 50 * 1024 * 1024){ toast(`«${f.name}» pesa más de 50 MB. Comprímalo antes de subirlo.`, 6000); continue; }
+      try{ toast(`Subiendo «${f.name}»…`, 30000); const pags = await contarPaginas(await f.arrayBuffer());
+        const path = `${S.m.id}/anexoCub/${Date.now().toString(36)}-${slugArch(f.name)}`; await subir(path, f, 'application/pdf');
+        A.archivos.push({ nombre:f.name, path, kb:+(f.size / 1024).toFixed(1), pags, fecha:new Date().toISOString() }); }catch(er){ err(er, `No se pudo subir «${f.name}»`); } }
+    toast('Listo.'); re(); };
   const p = $('#epProp'); if(p) p.onclick = () => { const r = calcEP(e), P = r.o && EntrepisosC.proponerVig(r.o); if(!P) return toast('Ningún perfil del catálogo cumple con esta luz: pruebe con pernos o acercando las viguetas.', 6000); e.perf = P.perf; e.t = P.t; re(); };
   const d = $('#epDel'); if(d) d.onclick = () => { if(!confirm(`¿Eliminar ${e.nom}?`)) return; X.ent = X.ent.filter(q => q !== e); selEP = X.ent[0]?.id; guardarMemoria(); paneAnexoD(); };
 }
@@ -339,4 +367,27 @@ function sugAligEP(e, r, malos){
   ops.sort((a, b) => (b.todo - a.todo) || (a.r ?? 9) - (b.r ?? 9));
   const cum = ops.filter(o => o.todo); if(cum.length) cum[0].mejor = true;
   return { tit:malos[0].t.toLowerCase(), por:malos.map(x => esc(x.t)).join('<br>'), ops };
+}
+
+// ── Cubierta liviana (31-dic, maqueta aprobada por Amo): correas (página de verificación de correas) o cálculo aparte en PDF ──
+const ir_ = h => (typeof ir === 'function' ? ir(h) : (location.hash = h));
+function pintarLateralCon(){ try{ if(typeof renderWS === 'function' && S.m?.tipo === 'concreto'){ const n = document.getElementById('stepsNav'); if(n) renderWS('DV'); } }catch(e){} }
+function cubiertaEdHTML(e, r, ro){
+  const modo = r.cubModo;
+  let h = `<h4 class="sub" style="margin-top:12px">¿Cómo se revisa la cubierta?</h4>
+    <div class="seg-ep">${[['correas', 'Correas (metálicas o de madera)'], ['anexo', 'Cercha u otra calculada aparte (anexo PDF)']].map(([k, t]) => `<button type="button" data-epcub="${k}" class="${modo === k ? 'on' : ''}" ${ro}>${t}</button>`).join('')}</div>`;
+  if(modo === 'correas'){
+    h += `<p class="hint" style="margin-top:8px">Se usa la misma verificación de correas de la revisión de cubierta: material, viento B.6.5 y cada correa con su 💡. Queda como el paso «Cubierta — correas» de la memoria.</p>`;
+    if(r.cor?.length) h += `<div class="tw"><table class="t"><thead><tr><th>Correa</th><th>Luz · separación</th><th>Resultado</th></tr></thead><tbody>${r.cor.map(({ c, q }) => `<tr><td>${esc(c.nom)} · ${esc(nomSecCor(c))}</td><td>L ${fx(Correas.num(c.L), 2)} m · s ${fx(Correas.num(c.s), 2)} m</td><td>${okPVC(q.cumple, q.max)}</td></tr>`).join('')}</tbody></table></div>`;
+    h += r.chk.filter(x => x.falta).map(x => `<div class="note amber">${esc(x.t)}</div>`).join('');
+    h += `<div style="margin-top:8px"><button type="button" class="btn sm pri" id="epIrR">Abrir la verificación de correas →</button></div>`;
+  } else {
+    const A = e.anx || {}, L = A.archivos || [];
+    h += `<div class="f" style="margin-top:10px"><label>Descripción (sale en la memoria)</label><textarea id="epAnxDesc" rows="2" ${ro} placeholder="Ej.: Cercha metálica tipo Pratt, calculada por separado. Ver anexo.">${esc(A.desc || '')}</textarea></div>
+      ${L.length ? `<div class="tw"><table class="t"><thead><tr><th>Archivo</th><th class="n">Páginas</th><th class="n">Tamaño</th><th></th></tr></thead><tbody>${L.map((a, i) => `<tr><td>${esc(a.nombre)}</td><td class="n">${a.pags ?? '—'}</td><td class="n">${kbTxt(a.kb)}</td>
+        <td style="white-space:nowrap"><button type="button" class="btn sm" data-epaver="${i}">Ver</button>${esIng() ? ` <button type="button" class="btn sm danger" data-epadel="${i}">Quitar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">Aún no hay archivos.</p>'}
+      ${esIng() ? '<button type="button" class="btn sm pri" id="epAnxSub" style="margin-top:6px">📎 Subir PDF</button>' : ''}
+      <p class="hint" style="margin-top:6px">En el Anexo D sale la fila «Calculada aparte — ver anexo» con esta descripción, y el PDF se pega en el PDF final detrás del Anexo D.</p>`;
+  }
+  return h + '</div>';
 }
