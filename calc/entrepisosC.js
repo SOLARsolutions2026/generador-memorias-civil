@@ -347,7 +347,7 @@ function aligerada(o){
   if(perm) av.push('Bloque de arcilla: solo vale C.8.13.5 si su resistencia a la compresión es al menos el f\'c de las viguetas; si no, la loseta debe cumplir C.8.13.6 (1/12 y 50 mm). La pared del bloque no se cuenta en la resistencia (del lado seguro, C.8.13.5.1).');
   const sRio = Math.min(10 * h / 1000, 4.0), nRio = Math.max(0, Math.ceil(ln / sRio) - 1);
   // riostras (C.8.13.3.1–3): misma sección y barras del nervio; llevan la carga total de un nervio (wu·ln) a los dos vecinos:
-  // viga simple de luz 2s con la carga en el centro (interpretación; M = P·2s/4, V = P/2)
+  // viga simple de luz 2s con la carga en el centro (método confirmado por Amo 30-dic; M = P·2s/4, V = P/2)
   let rio = null;
   if(nRio){ const P = w * ln, Lr = 2 * sM, Mr = P * Lr / 4, Vr = P / 2, rT = momT(AsI, dI), capR = rT.phi * rT.Mn;
     rio = { n:nRio, sep:sRio, P, Mr, Vr };

@@ -506,6 +506,7 @@ const flPrintHTML = (e, tb) => { const fl = e.res?.fl; if(!fl?.ok) return '';
 
 // ═══ Páginas imprimibles del Anexo D (elementos metálicos) ═══
 async function imprimirD(){
+  if(S.m.tipo === 'concreto' && typeof imprimirDCon === 'function') return imprimirDCon();
   const D = datosD(); if(!D.met.length && !D.zap.length && !D.ped.length) return toast('No hay elementos para imprimir.');
   let G = null; toast('Calculando todos los elementos…', 20000);
   if(D.met.length) try{ G = await filasModelo(); }catch(e){ console.warn(e); }
@@ -524,12 +525,22 @@ function anexoDPrintHTML(Rs, conc=''){
     <div class="ax-hd"><div class="ax-t">ANEXO ${L} - DISEÑO DE ELEMENTOS</div><div class="ax-n">NSR-10 ${Rs.length && conc ? 'Títulos F y C' : Rs.length ? 'Título F' : 'Título C'}</div><div class="ax-n2">${[Rs.length ? 'Elementos metálicos' : '', conc ? 'Elementos de concreto' : ''].filter(Boolean).join(' y ')}</div>
       <table class="ax-id"><tr><td><b>Proyecto:</b></td><td>${esc(f.proyecto||m.titulo||'')}</td><td><b>Ingeniero:</b></td><td>${esc((c.nombre_firma||'').replace(/^ING\.\s*/,''))}</td></tr>
       <tr><td><b>Proyecto No.:</b></td><td>${esc(m.consecutivo)}</td><td><b>Fecha:</b></td><td>${esc(fecha)}</td></tr></table></div>
-    ${Rs.length ? `<h3>${L}-1 Elementos metálicos — resumen</h3>
+    ${metResumenPD(Rs, L, 1)}
+  </section>
+  ${metDetallesPD(Rs, L, 1)}${conc}</div>`;
+}
+
+// partes de los elementos metálicos con su número (las usa también la impresión del pórtico de concreto)
+function metResumenPD(Rs, L, n){
+  const tb = tbPDm;
+  return `${Rs.length ? `<h3>${L}-${n} Elementos metálicos — resumen</h3>
     <p>Los elementos se diseñan por el método de resistencia (NSR-10 F.2) con las fuerzas del modelo estructural en las combinaciones de resistencia. Para cada chequeo se revisan todas las filas de resultados del grupo y se presenta la que controla; la interacción de carga axial y flexión se evalúa con las ecuaciones H1-1 con fuerzas que actúan simultáneamente.</p>
     ${tb(['Elemento','Sección','Descripción','Acero','Relación D/C', ...(Rs.some(x => x.e.res?.fl?.ok) ? ['Deflexión'] : []), 'Resultado'], Rs.map(({ e, R }) => [`<b>${esc(e.nom)}</b>`, esc(nomSec(e)), esc(e.desc || ''), esc(e.acero), R?.ok ? fx(R.ratio,3) : '—',
-      ...(Rs.some(x => x.e.res?.fl?.ok) ? [e.res?.fl?.ok ? `${fx(e.res.fl.ratio, 3)} (ℓ/${e.res.fl.den})` : '—'] : []), R?.ok ? (e.res?.cumple ? 'Cumple' : '<b>No cumple</b>') : 'Sin datos']))}` : ''}
-  </section>
-  ${ok.map(({ e, R }, i) => `<section class="ax-cont"><h3>${L}-1.${i+1} ${esc(e.nom)} — ${esc(nomSec(e))}${e.desc ? ' (' + esc(e.desc) + ')' : ''}</h3>
+      ...(Rs.some(x => x.e.res?.fl?.ok) ? [e.res?.fl?.ok ? `${fx(e.res.fl.ratio, 3)} (ℓ/${e.res.fl.den})` : '—'] : []), R?.ok ? (e.res?.cumple ? 'Cumple' : '<b>No cumple</b>') : 'Sin datos']))}` : ''}`;
+}
+function metDetallesPD(Rs, L, n){
+  const tb = tbPDm, ok = Rs.filter(x => x.R?.ok);
+  return `${ok.map(({ e, R }, i) => `<section class="ax-cont"><h3>${L}-${n}.${i+1} ${esc(e.nom)} — ${esc(nomSec(e))}${e.desc ? ' (' + esc(e.desc) + ')' : ''}</h3>
     <div class="ax-mapas" style="grid-template-columns:1fr 1.5fr;align-items:center"><figure>${svgSeccion(R.s)}</figure>
       <table class="ax-kv">${(ps => ps.filter((_, i) => i % 2 === 0).map((q, i) => `<tr><td>${q[0]}</td><td>${q[1]}</td>${ps[2*i+1] ? `<td>${ps[2*i+1][0]}</td><td>${ps[2*i+1][1]}</td>` : '<td></td><td></td>'}</tr>`).join(''))(propsSeccion(R.s))}</table></div>
     <table class="ax-kv"><tr><td>Longitudes Lx · Ly · Lb · Lz [m]${R.Fc ? ` (elemento ${esc(R.Fc)}${e.res?.FcEje ? `, ${esc(e.res.FcEje)}` : ''}, el que controla)` : ''}</td><td>${[R.Lx, R.Ly, R.Lb, R.Lz].map(v => fx(v/1000,2)).join(' · ')}</td></tr>
@@ -542,5 +553,7 @@ function anexoDPrintHTML(Rs, conc=''){
     <div class="ax-box">Relación máxima = ${fx(R.ratio,3)} — ${R.cumple ? 'CUMPLE' : 'NO CUMPLE'}</div>
     ${flPrintHTML(e, tb)}
     ${R.avisos.map(a => `<p class="ax-nota">${esc(a)}</p>`).join('')}
-    ${detalleMetHTML(R, true)}</section>`).join('')}${conc}</div>`;
+    ${detalleMetHTML(R, true)}</section>`).join('')}`;
 }
+const tbPDm = (cab, filas) => `<table class="ax-tb"><thead><tr>${cab.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${filas.map(r => `<tr>${r.map((x,i) => `<td class="${i?'c':''}">${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+function metPrintSec(Rs, L, n){ return `<section class="ax-cont">${metResumenPD(Rs, L, n)}</section>${metDetallesPD(Rs, L, n)}`; }

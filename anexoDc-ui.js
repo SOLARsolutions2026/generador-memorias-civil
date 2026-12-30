@@ -416,18 +416,24 @@ async function conPrintHTML(D, L){
   if(!R || (!D.zap.length && !D.ped.length)) return '';
   const zs = D.zap.map(z => ({ z, X:calcCim(z, 'zap', D, R) })).filter(x => x.X.ok);
   const ps = D.ped.map(p => ({ p, X:calcCim(p, 'ped', D, R) })).filter(x => x.X.ok);
-  const urls = {}; for(const { z } of zs) for(const im of z.imgs || []) urls[im.path] = await urlDe(im.path);
   const n = D.met.length ? 2 : 1;
-  return `${zs.length ? `<section class="ax-cont"><h3>${L}-${n} Zapatas — NSR-10 Título C</h3>
+  return `${zs.length ? await zapPrintSec(zs, D, L, n) : ''}${ps.length ? pedPrintSec(ps, D, L, n + (zs.length ? 1 : 0)) : ''}`;
+}
+// secciones de zapatas y pedestales con su número (las usa también la impresión del pórtico de concreto)
+async function zapPrintSec(zs, D, L, n){
+  const urls = {}; for(const { z } of zs) for(const im of z.imgs || []) urls[im.path] = await urlDe(im.path);
+  return `<section class="ax-cont"><h3>${L}-${n} Zapatas — NSR-10 Título C</h3>
     <p>Las zapatas se revisan con el método clásico: presión de contacto con las cargas de servicio frente a la capacidad admisible del suelo (incluye los pesos de la zapata, el pedestal y el relleno), y diseño del concreto con las reacciones mayoradas: cortante en una dirección, punzonamiento, flexión en la cara del pedestal, anclaje del refuerzo y aplastamiento.</p>
     ${zs.map(({ z, X }, i) => `<div class="ax-cont"><h4>${L}-${n}.${i+1} ${esc(z.nom)} — ${fx(X.B/1000,2)} × ${fx(X.L/1000,2)} × ${fx(X.h/1000,2)} m, pedestal ${z.pos} (nudos ${esc(z.nudos.join(', '))})</h4>
       <div class="ax-mapas" style="grid-template-columns:1fr"><figure>${svgZapataVista(z, D, X)}<figcaption>Planta y corte de la zapata</figcaption></figure></div>
       <table class="ax-kv"><tr><td>f'c · fy · recubrimiento</td><td>${X.fc} MPa · ${esc(z.fy)} MPa · ${fx(X.rec,0)} mm</td></tr><tr><td>qa · γ suelo · Df</td><td>${fx(X.qa,1)} kN/m² · ${esc(z.gs)} kN/m³ · ${fx(X.Df/1000,2)} m</td></tr></table>
       ${resZapHTML(X, true)}
-      ${(z.imgs || []).length ? `<div class="ax-mapas">${z.imgs.map(im => `<figure><img src="${esc(urls[im.path] || '')}" style="max-width:100%;max-height:2.6in" alt=""/><figcaption>${esc(im.nota || 'Modelo de la zapata')}</figcaption></figure>`).join('')}</div>` : ''}</div>`).join('')}</section>` : ''}
-  ${ps.length ? `<section class="ax-cont"><h3>${L}-${n + (zs.length ? 1 : 0)} Pedestales — NSR-10 Título C</h3>
+      ${(z.imgs || []).length ? `<div class="ax-mapas">${z.imgs.map(im => `<figure><img src="${esc(urls[im.path] || '')}" style="max-width:100%;max-height:2.6in" alt=""/><figcaption>${esc(im.nota || 'Modelo de la zapata')}</figcaption></figure>`).join('')}</div>` : ''}</div>`).join('')}</section>`;
+}
+function pedPrintSec(ps, D, L, n){
+  return `<section class="ax-cont"><h3>${L}-${n} Pedestales — NSR-10 Título C</h3>
     <p>Los pedestales se revisan con las reacciones de cada combinación de resistencia (carga axial, momentos y cortantes que actúan al mismo tiempo), trasladando los momentos a la base. La flexo-compresión se verifica con el diagrama de interacción calculado por compatibilidad de deformaciones.</p>
-    ${ps.map(({ p, X }, i) => `<div class="ax-cont"><h4>${L}-${n + (zs.length ? 1 : 0)}.${i+1} ${esc(p.nom)} — ${X.b} × ${X.h} mm, ${esc(armadoTxt(p))}, estribo ${esc(p.est)} (nudos ${esc(p.nudos.join(', '))})</h4>
+    ${ps.map(({ p, X }, i) => `<div class="ax-cont"><h4>${L}-${n}.${i+1} ${esc(p.nom)} — ${X.b} × ${X.h} mm, ${esc(armadoTxt(p))}, estribo ${esc(p.est)} (nudos ${esc(p.nudos.join(', '))})</h4>
       <div class="ax-mapas" style="grid-template-columns:1fr 1.3fr 2fr"><figure>${svgPedestal(X)}<figcaption>Sección</figcaption></figure><figure>${svgPedElev(p, D, X)}<figcaption>Elevación y zonas de confinamiento Lo</figcaption></figure><figure>${svgDiagrama(X)}<figcaption>Diagrama de interacción φPn–φMn</figcaption></figure></div>
-      ${resPedHTML(X, true)}</div>`).join('')}</section>` : ''}`;
+      ${resPedHTML(X, true)}</div>`).join('')}</section>`;
 }
