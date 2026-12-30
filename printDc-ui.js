@@ -188,6 +188,7 @@ async function imprimirDCon(){
   if((s = entPrintSec(L, n + 1))) { n++; partes.push(s); }
   if(Rs.length){ n++; partes.push(metPrintSec(Rs, L, n)); }
   if(ps.length) partes.push(pedPrintSec(ps, D, L, ++n));
+  if((s = await despPrintSec(L, n + 1))) { n++; partes.push(s); }
   guardarMemoria();
   const m = S.m, f = m.ficha, c = S.cfg;
   const fecha = f.fecha ? new Date(f.fecha + 'T12:00').toLocaleDateString('es-CO', { month:'long', year:'numeric' }) : '';

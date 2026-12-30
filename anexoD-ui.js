@@ -242,7 +242,7 @@ function paneAnexoD(){
   const D = datosD(), C = S.m.anexos?.C, Fz = C?.modelo?.fuerzas;
   const con = S.m.tipo === 'concreto';
   // Pórtico de concreto (orden de Amo 29-dic): zapatas, vigas de amarre, columnas, vigas de entrepiso, entrepisos, metálicos y pedestales (cubierta metálica)
-  const tabs = con ? { zap:`Zapatas (${D.zap.length})`, amarre:`Vigas de amarre (${(S.m.anexos?.DC?.ama || []).length})`, col:`Columnas (${(S.m.anexos?.DC?.cols || []).length})`, vig:`Vigas de entrepiso (${(S.m.anexos?.DC?.vigas || []).length})`, ent:`Entrepisos (${(S.m.anexos?.DC?.ent || []).length})`, met:`Elementos metálicos (${D.met.length})`, ped:`Pedestales (${D.ped.length})` }
+  const tabs = con ? { zap:`Zapatas (${D.zap.length})`, amarre:`Vigas de amarre (${(S.m.anexos?.DC?.ama || []).length})`, col:`Columnas (${(S.m.anexos?.DC?.cols || []).length})`, vig:`Vigas de entrepiso (${(S.m.anexos?.DC?.vigas || []).length})`, ent:`Entrepisos (${(S.m.anexos?.DC?.ent || []).length})`, met:`Elementos metálicos (${D.met.length})`, ped:`Pedestales (${D.ped.length})`, desp:'Despiece' }
     : { met:`Elementos metálicos (${D.met.length})`, zap:`Concreto: zapatas (${D.zap.length})`, ped:`Concreto: pedestales (${D.ped.length})` };
   if(con && !tabs[tabD]) tabD = 'zap';
   if(S.m.tipo === 'verificacion' && S.m.anexos?.her){   // verificación puntual: solo las pestañas de las herramientas escogidas
@@ -259,6 +259,7 @@ function paneAnexoD(){
   if(con && tabD === 'col') return paneColumnasC(h);
   if(con && tabD === 'amarre') return paneAmarreC(h);
   if(con && tabD === 'ent') return paneEntrepisosC(h);
+  if(con && tabD === 'desp') return paneDespiece(h);
   if(tabD !== 'met') return paneConcreto(tabD, h);
   const sel = D.met.find(e => e.id === selMet) || D.met[0]; selMet = sel?.id || null;
   h += `<div class="d-grid"><div class="d-lista">
