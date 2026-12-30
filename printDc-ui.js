@@ -167,11 +167,11 @@ function entPrintSec(L, n){
 }
 
 // ─── Anexo D completo del pórtico de concreto ───
-async function imprimirDCon(){
+// HTML del Anexo D de concreto (lo usan «Imprimir anexo» y la memoria completa); null si no hay elementos
+async function anexoDConHTML(){
   const D = datosD(), X = datosDC();
   const hay = D.zap.length || D.ped.length || D.met.length || X.vigas.length || (X.cols || []).length || (X.ama || []).length || (X.ent || []).length;
-  if(!hay) return toast('No hay elementos para imprimir.');
-  toast('Calculando todos los elementos…', 20000);
+  if(!hay) return null;
   let Rc = null; try{ Rc = await reacModelo(); }catch(e){ console.warn(e); }
   if((X.ama || []).length) refrescarZapAma(X, D, Rc);
   let G = null; if(D.met.length) try{ G = await filasModelo(); }catch(e){ console.warn(e); }
@@ -192,11 +192,16 @@ async function imprimirDCon(){
   guardarMemoria();
   const m = S.m, f = m.ficha, c = S.cfg;
   const fecha = f.fecha ? new Date(f.fecha + 'T12:00').toLocaleDateString('es-CO', { month:'long', year:'numeric' }) : '';
-  $('#print-area').innerHTML = `<div class="ax"><section>
+  return `<div class="ax"><section>
     <div class="ax-hd"><div class="ax-t">ANEXO ${L} - DISEÑO DE ELEMENTOS</div><div class="ax-n">NSR-10 Título C${Rs.length ? ' y Título F' : ''}</div><div class="ax-n2">Pórtico de concreto reforzado</div>
       <table class="ax-id"><tr><td><b>Proyecto:</b></td><td>${esc(f.proyecto || m.titulo || '')}</td><td><b>Ingeniero:</b></td><td>${esc((c.nombre_firma || '').replace(/^ING\.\s*/, ''))}</td></tr>
       <tr><td><b>Proyecto No.:</b></td><td>${esc(m.consecutivo)}</td><td><b>Fecha:</b></td><td>${esc(fecha)}</td></tr></table></div>
     <p>Este anexo presenta el diseño de los elementos de la estructura en este orden: ${['zapatas', 'vigas de amarre', 'columnas', 'vigas de entrepiso', 'entrepisos', 'elementos metálicos', 'pedestales'].filter((_, k) => [zs.length, (X.ama || []).length, (X.cols || []).length, X.vigas.length, (X.ent || []).length, Rs.length, ps.length][k]).join(', ')}. Los elementos con la misma sección y el mismo refuerzo se agrupan y se presenta el de mayor relación demanda/capacidad.</p></section>
     ${partes.join('')}</div>`;
+}
+async function imprimirDCon(){
+  toast('Calculando todos los elementos…', 20000);
+  const h = await anexoDConHTML(); if(!h) return toast('No hay elementos para imprimir.');
+  $('#print-area').innerHTML = h;
   await document.fonts.ready; toast('Listo.', 800); imprimirConMargen(`${S.m.consecutivo}_ANEXO_D`);
 }

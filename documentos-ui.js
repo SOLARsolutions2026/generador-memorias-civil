@@ -137,7 +137,13 @@ function portadaFG(k){
       <p class="cov-p">${esc(X.aplica === false ? (X.nota || `Para el presente proyecto no se anexan ${d.n.toLowerCase()}.`) : (X.desc || d.ph))}</p>${lista}</div></div>`;
 }
 // HTML de cada anexo (los mismos de «Imprimir anexo»), o null si no se puede imprimir
+const esCon = () => S.m?.tipo === 'concreto';
 async function htmlAnexo(id){
+  if(esCon()){   // pórtico de concreto: A = avalúo por nivel, D = elementos de concreto, E = nudos
+    if(id === 'A'){ const X = datosCA(); return X.niv.length ? anexoCAPrintHTML(X) : null; }
+    if(id === 'D') return await anexoDConHTML();
+    if(id === 'E') return anexoNudosHTML();
+  }
   if(id === 'A'){ const A = datosA(), R = AnexoA.calcular(A); for(const im of (A.viento.imgsExpo||[])) im._url = await urlDe(im.path); const h = anexoAPrintHTML(A, R); for(const im of (A.viento.imgsExpo||[])) delete im._url; return h; }
   if(id === 'B'){ const B = datosB();
     if(B.aplica === false) return `<div class="ax"><section>${hdAx('B', 'ANÁLISIS DE FUERZA HORIZONTAL EQUIVALENTE "FHE"', 'NSR-10 Título A', 'Alcance del análisis')}<p>${esc(B.texto || TXT_SIN_SISMO)}</p></section></div>`;
@@ -151,7 +157,10 @@ async function htmlAnexo(id){
 }
 const TIT_AX = { A:'Análisis de cargas', B:'Fuerza horizontal equivalente', C:'Modelo estructural', D:'Diseño de elementos', E:'Diseño de conexiones', F:'Planos estructurales', G:'Estudio de suelos', R:'Verificación de correas' };
 // Página separadora antes de cada anexo (como en la memoria de Amo); la marca @@S<letra>@@ le dice al paso 2 dónde empieza
-const sepAnexo = L => `<div class="doc-blk doc-sep"><span class="mk">@@S${L}@@</span><div class="sep-l">ANEXO ${L}</div><div class="sep-t">${esc(TIT_AX[L])}</div></div>`;
+const titAx = L => esCon() && L === 'E' ? 'Diseño de nudos' : TIT_AX[L];
+const sepAnexo = L => `<div class="doc-blk doc-sep"><span class="mk">@@S${L}@@</span><div class="sep-l">ANEXO ${L}</div><div class="sep-t">${esc(titAx(L))}</div></div>`;
+// Memorias de cálculo de la cubierta hechas por fuera (cercha…): se pegan después del Anexo D (concreto)
+const anexosCub = () => esCon() ? (S.m.anexos?.DC?.ent || []).filter(e => e.cubModo === 'anexo').flatMap(e => (e.anx?.archivos || []).map(a => ({ t:`${e.nom}${e.anx?.desc ? ' — ' + e.anx.desc : ''}: ${a.nombre.replace(/\.pdf$/i, '')}`, path:a.path }))) : [];
 async function imprimirCompleta(){
   const m = S.m, partes = [], incl = [], omit = [], omitNA = [], op = m.anexos.gen?.op || {};
   toast('Preparando la memoria completa…', 90000);
@@ -163,7 +172,7 @@ async function imprimirCompleta(){
       let h = null; try{ h = await htmlAnexo(L); }catch(e){ console.warn(e); }
       if(h){ if(op.sep !== false) partes.push(sepAnexo(L)); partes.push(`<div class="doc-blk">${h}</div>`); incl.push(L); } else omit.push('Anexo ' + L);
     }
-    if(esVer() && modsDe(m).includes('R')){ try{ const h = await revisionPrintHTML(); if(op.sep !== false) partes.push(sepAnexo('R')); partes.push(`<div class="doc-blk"><span class="mk">@@SR@@</span>${h}</div>`); incl.push('R'); }catch(e){ console.warn(e); omit.push('correas'); } }
+    if((esVer() && modsDe(m).includes('R')) || (esCon() && cubCorreasCon())){ try{ const h = await revisionPrintHTML(); if(op.sep !== false) partes.push(sepAnexo('R')); partes.push(`<div class="doc-blk"><span class="mk">@@SR@@</span>${h}</div>`); incl.push('R'); }catch(e){ console.warn(e); omit.push('correas'); } }
     // F o G con «No» no llevan hoja; con «Sí» sí, aunque no tengan PDF (Amo puede unirlo por fuera) — pedido de Amo 29-oct
     for(const k of esVer() ? [] : ['F','G']){ const X = datosFG(k); if(X.aplica === false){ omitNA.push('Anexo ' + k); continue; } partes.push(portadaFG(k)); incl.push(k); }
     const gen = m.anexos.gen = m.anexos.gen || {};
@@ -214,7 +223,8 @@ async function unirPDF(file, op, log){
   letras.forEach((L, j) => {
     // un PDF impreso antes con la hoja de F/G que no aplica: esa hoja se descarta
     if((L === 'F' || L === 'G') && datosFG(L).aplica === false) return;
-    seg.push({ tipo:'imp', de:ini[L], a:j < letras.length - 1 ? ini[letras[j + 1]] : n, ent:{ t:`ANEXO ${L} — ${mayus(TIT_AX[L])}`, niv:2, L } });
+    seg.push({ tipo:'imp', de:ini[L], a:j < letras.length - 1 ? ini[letras[j + 1]] : n, ent:{ t:`ANEXO ${L} — ${mayus(titAx(L))}`, niv:2, L } });
+    if(L === 'D') anexosCub().forEach(a => seg.push({ tipo:'ext', carta:true, path:a.path, ent:{ t:a.t, niv:3 } }));
     if(L === 'A' && op.fichas && fichasTec().length){ seg.push({ tipo:'mark', ent:{ t:'ANEXO A-1 — FICHAS TÉCNICAS DE LOS ELEMENTOS FOTOVOLTAICOS', niv:3, L:'A-1' } }); fichasTec().forEach(f => seg.push({ tipo:'ext', carta:true, path:f.path, ent:{ t:f.t, niv:4 } })); }
     if((L === 'F' || L === 'G') && datosFG(L).aplica !== false) for(const a of datosFG(L).archivos) seg.push({ tipo:'ext', carta:L === 'G', path:a.path, ent:{ t:a.nombre.replace(/\.pdf$/i, ''), niv:3 } });
   });
@@ -316,7 +326,9 @@ function paneGen(){
     ['Ficha del proyecto', fichaCompleta() ? 'ok' : 'wip', 'ficha'],
     ['Control de revisiones', S.revs.length ? 'ok' : 'wip', 'revisiones'],
     ['Imagen de portada y firma', S.m.imagen_path && S.cfg.firma_path ? 'ok' : 'wip', 'portada'],
-    ...['A','B','K','C','D','E'].filter(id => !esVer() || modsDe(S.m).includes(id)).map(id => [STEPS.find(s => s.id === id).t, estadoPaso(STEPS.find(s => s.id === id)) || '', id]),
+    ...(esCon() ? STEPS_CON().filter(s => ['CA','B','K','C','DV','EN','R'].includes(s.id)).map(s => [s.t, estadoPaso(s) || '', s.id])
+      : ['A','B','K','C','D','E'].filter(id => !esVer() || modsDe(S.m).includes(id)).map(id => [STEPS.find(s => s.id === id).t, estadoPaso(STEPS.find(s => s.id === id)) || '', id])),
+    ...(anexosCub().length ? [[`Memorias de la cubierta calculadas aparte (${anexosCub().length} PDF, van después del Anexo D)`, 'ok', 'DV']] : []),
     ...(esVer() && modsDe(S.m).includes('R') ? [['Correas', estadoPaso(STEP_R) || '', 'R']] : []),
     ...(esVer() ? [] : [['Memoria general (capítulos 1 a 10)', S.m.anexos?.M ? 'ok' : '', 'MG'], ['Anexos F y G — planos y suelos', estadoFG(), 'FG']]),
   ];

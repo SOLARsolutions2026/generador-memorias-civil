@@ -68,8 +68,8 @@ function paneNudosC(){
 }
 
 // Impresión: «ANEXO E - DISEÑO DE NUDOS»
-async function imprimirNudosC(){
-  const { X, L } = nudosDeDC(); if(!L.length) return toast('No hay nudos para imprimir.');
+function anexoNudosHTML(){
+  const { X, L } = nudosDeDC(); if(!L.length) return null;
   const Rs = L.map(n => { try{ return calcNudo(X, n); }catch(e){ return { ok:false, chk:[] }; } });
   const ok = Rs.filter(r => r.ok), ctl = ok.reduce((a, r) => (r.ratio ?? -1) > (a?.ratio ?? -1) ? r : a, null);
   const m = S.m, f = m.ficha, c = S.cfg, fecha = f.fecha ? new Date(f.fecha + 'T12:00').toLocaleDateString('es-CO', { month:'long', year:'numeric' }) : '';
@@ -88,6 +88,10 @@ async function imprimirNudosC(){
       <div class="ax-mapas" style="grid-template-columns:240px 1fr;align-items:start"><figure>${svgNudo(n, R)}</figure><div>${chkNuHTML(R, true)}</div></div>
       <div class="ax-box">Relación máxima = ${R.ratio != null ? fx(R.ratio, 3) : '—'} — ${R.cumple ? 'CUMPLE' : 'NO CUMPLE'}</div>
       ${R === ctl ? `<h4>Cálculo detallado</h4><table><tbody>${R.pasos.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>` : ''}</section>`; });
-  $('#print-area').innerHTML = h + '</div>';
+  return h + '</div>';
+}
+async function imprimirNudosC(){
+  const h = anexoNudosHTML(); if(!h) return toast('No hay nudos para imprimir.');
+  $('#print-area').innerHTML = h;
   await document.fonts.ready; imprimirConMargen(`${S.m.consecutivo}_ANEXO_E`);
 }

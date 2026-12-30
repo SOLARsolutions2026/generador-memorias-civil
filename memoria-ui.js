@@ -49,7 +49,7 @@ async function ctxMemoria(){
 }
 
 // ─── Constructor del documento (pantalla «ed» o impresión) ───
-function memDoc(ctx, ed){
+function kitMemoria(ctx, ed){
   const M = ctx.M, toc = [], tabs = [], figs = [], caps = {};
   let cap = 0, n2 = 0, n3 = 0, n4 = 0, cur = null, html = '';
   const mk = s => ed ? '' : `<span class="mk">@@${s}@@</span>`;
@@ -90,6 +90,10 @@ function memDoc(ctx, ed){
       ${ed ? `<div class="m-fig-b"><button class="btn sm" type="button" data-mimg="${key}">📎 ${u ? 'Cambiar imagen' : def ? 'Usar mi imagen en vez del dibujo' : 'Subir imagen'}</button>${u ? `<button class="btn sm danger" type="button" data-mimgx="${key}">Quitar imagen${def ? ' (volver al dibujo)' : ''}</button><input class="m-fig-n" data-mimgn="${key}" value="${esc(im?.nota || '')}" placeholder="Pie de figura: ${esc(cap_)}"/>` : ''}</div>` : ''}</figure>`);
   };
   const ver = L => out(`<p class="m-ver">El detalle del cálculo se encuentra en el <b>ANEXO ${L}</b>.</p>`);
+  return { M, H, T, tabla, fig, ver, out, mk, fin:() => ({ html, toc, tabs, figs, caps }) };
+}
+function memDoc(ctx, ed){
+  const k = kitMemoria(ctx, ed), { M, H, T, tabla, fig, ver, out } = k;
   const f = ctx.f, A = ctx.A, RA = ctx.RA, v = A.viento || {}, RB = ctx.RB, K = ctx.K, RK = ctx.RK, Rk = RK?.R;
   const proy = f.proyecto || ctx.m.titulo || 'el proyecto', mun = f.mun || '', dep = f.depto || '';
   const area = RB?.area || (num0(v.L) * num0(v.W)) || 0;
@@ -183,89 +187,11 @@ function memDoc(ctx, ed){
   }
   ver('A');
   H(2, 'Cargas horizontales');
-  H(3, 'Evaluación de la carga sísmica');
-  if(!ctx.sismo){ T('sis.no', ctx.B?.texto || TXT_SIN_SISMO); }
-  else if(RB?.ok){
-    const p = RB.p, mm = window.NSR_SISMO && ctx.B.munCode ? NSR_SISMO.mun.find(x => x.c === ctx.B.munCode) : null;
-    H(4, 'Parámetros sísmicos');
-    T('sis.par', `Los coeficientes de aceleración Aa y Av se toman del Apéndice A-4 de la NSR-10 para ${mm ? mm.n : (mun || 'el municipio del proyecto')}. Con el perfil de suelo tipo ${ctx.B.suelo || 'D'} se obtienen los coeficientes de amplificación Fa y Fv de las Tablas A.2.4-3 y A.2.4-4, interpolando linealmente cuando es necesario.`);
-    tabla(['Municipio', 'Aa', 'Av', 'Zona de amenaza', 'Suelo', 'Fa', 'Fv', 'I'], [[esc(mm?.n || mun || '—'), fx(p.Aa, 2), fx(p.Av, 2), esc(mm?.z || '—'), esc(ctx.B.suelo || 'D'), fx(p.Fa, 2), fx(p.Fv, 2), fx(p.I, 2)]], `Parámetros sísmicos para ${mm?.n || mun || 'el proyecto'}`);
-    if(typeof svgMapaSismo === 'function' && window.NSR_SISMO) fig('mapaAa', 'Mapa de valores de Aa por municipio (Figura A.2.3-2)', svgMapaSismo({ ...ctx.B, mapa:'aa' }, true));
-    H(4, 'Espectro de diseño');
-    fig('espectro', 'Espectro elástico de aceleraciones de diseño (Figura A.2.6-1)', svgEspectro(RB, true));
-    tabla(['To [s]', 'Tc [s]', 'TL [s]', 'Ct', 'α', 'h [m]', 'Ta [s]', 'Cu', 'Cu·Ta [s]'], [[fx(p.To, 3), fx(p.Tc, 3), fx(p.TL, 2), fx(RB.sis.Ct, 3), fx(RB.sis.a, 2), fx(RB.h, 2), fx(RB.Ta, 3), fx(RB.Cu, 3), fx(RB.CuTa, 3)]], 'Periodos del espectro y periodo aproximado de la estructura');
-    ver('B');
-    H(4, 'Fuerza horizontal equivalente');
-    tabla(['Dirección', 'T [s]', 'Sa [g]', 'W [kN]', 'k', 'Vs [kN]'], [['X', fx(RB.tx.T, 3), fx(RB.tx.Sa, 4), fx(RB.W, 2), fx(RB.tx.k, 2), fx(RB.tx.Vs, 2)], ['Y', fx(RB.ty.T, 3), fx(RB.ty.Sa, 4), fx(RB.W, 2), fx(RB.ty.k, 2), fx(RB.ty.Vs, 2)]], 'Cálculo de la fuerza horizontal equivalente (Ec. A.4.3-1, Vs = Sa·W)');
-    H(4, 'Torsión accidental');
-    T('sis.tor', 'Se incluyen los efectos de torsión accidental producidos por la incertidumbre en la posición de la masa: el momento torsional se obtiene con una excentricidad del 5 % de la dimensión de la estructura perpendicular a la dirección de la fuerza (A.3.6.7.1).');
-    tabla(['Dirección de la fuerza', 'Vs [kN]', 'Excentricidad', 'Dimensión perpendicular [m]', 'Mt [kN·m]'], [['X', fx(RB.tx.Vs, 2), fx(RB.e, 2), fx(RB.dimY, 2), fx(RB.MtX, 3)], ['Y', fx(RB.ty.Vs, 2), fx(RB.e, 2), fx(RB.dimX, 2), fx(RB.MtY, 3)]], 'Momentos de torsión accidental');
-    ver('B');
-  } else T('sis.falta', 'Faltan los datos del análisis sísmico (Anexo B).');
+  memSismo(k, ctx, {});
   if(K?.impacto){ H(3, 'Cargas de impacto');
     T('imp', `Las columnas se ubican en zonas de tránsito y maniobra de vehículos, por lo que se considera una acción horizontal accidental por impacto vehicular: una carga concentrada de ${dat.impF || 30} kN aplicada a ${dat.impH || 0.5} m sobre el nivel del piso, en las dos direcciones principales (NSR-10 B.4.2.2). Esta condición se combina de manera independiente (1.2D + 1.0IMP + 1.0Lr) y se verifica en las columnas, la placa base, los anclajes y la cimentación.`); }
 
-  // ══ 7. Disipación de energía ══
-  H(1, 'Coeficiente de disipación de energía');
-  if(!ctx.sismo || !Rk) T('r.no', 'El alcance no incluye la evaluación sísmica; no se calcula el coeficiente de disipación de energía.');
-  else {
-    const minus = t => t.charAt(0).toLowerCase() + t.slice(1), tb = sx => sx.tab ? ` (Tabla ${sx.tab})` : '';
-    if(Rk.dos) T('r.txt', `La estructura emplea un sistema distinto en cada dirección principal (NSR-10 A.3.2), y cada dirección se diseña con el coeficiente de su sistema. En la dirección X el sistema es de ${minus(Rk.sis.n)}, con R0 = ${fx(Rk.R0, 1)} y Ω0 = ${fx(Rk.Om0x, 1)}${tb(Rk.sis)}. En la dirección Y es de ${minus(Rk.sisY.n)}, con R0 = ${fx(Rk.R0y, 1)} y Ω0 = ${fx(Rk.Om0y, 1)}${tb(Rk.sisY)}. Los elementos comunes a los dos sistemas cumplen los requisitos de la capacidad de disipación de energía más exigente.`);
-    else T('r.txt', `El sistema estructural es de ${minus(sisN)}; el coeficiente básico de disipación de energía es R0 = ${fx(Rk.R0, 1)}${Rk.sis?.tab ? ` (Tabla ${Rk.sis.tab})` : ' (Tabla A.3-3)'}.`);
-    H(2, 'Irregularidades de la estructura');
-    H(3, 'Redundancia');
-    tabla(['Irregularidad', 'Sí / No', 'φr'], [['Ausencia de redundancia', K.redundante === false ? 'SÍ' : 'NO', fx(Rk.phiR, 2)]], 'Irregularidad por redundancia (A.3.3.8)');
-    if(K.redCalc) T('r.red', K.redCalc);
-    if(K.redImg) fig('red', 'Revisión de la redundancia de la estructura', ctx.urlsRed ? `<img src="${esc(ctx.urlsRed)}" alt=""/>` : '');
-    H(3, 'Irregularidades en planta');
-    tabla(['', 'Irregularidad', 'Sí / No', 'φp'], Combos.IRR_P.map(i => [i.k, esc(i.n), K.irrP?.[i.k] ? 'SÍ' : 'NO', K.irrP?.[i.k] ? fx(i.phi, 2) : '—']).concat([['', '<b>φp</b>', '', `<b>${fx(Rk.phiP, 2)}</b>`]]), 'Irregularidades en planta (Tabla A.3-6)');
-    const IRm = Combos.irregularidades ? Combos.irregularidades(K) : {};
-    const irrTxt = lista => { const vistos = new Set(); lista.forEach(i => { const g = Combos.GRUPO_IRR?.[i.k];
-      if(g && IRm[g] && !vistos.has(g)){ vistos.add(g); out(`<p><b>${esc(g === '1A' ? '1aA / 1bA' : g === '5A' ? '5aA / 5bA' : g)}.</b> ${esc(IRm[g].txt)}</p>`);
-        if(IRm[g].filas) tabla(IRm[g].cols, IRm[g].filas.map(f => f.map(x => esc(x))), `Revisión de la irregularidad ${g === '1A' ? '1aA / 1bA' : g === '5A' ? '5aA / 5bA' : g}`); }
-      if(K.notasIrr?.[i.k]) out(`<p><b>${esc(i.k)}.</b> ${esc(K.notasIrr[i.k])}</p>`); }); };
-    irrTxt(Combos.IRR_P);
-    H(3, 'Irregularidades en altura');
-    tabla(['', 'Irregularidad', 'Sí / No', 'φa'], Combos.IRR_A.map(i => [i.k, esc(i.n), K.irrA?.[i.k] ? 'SÍ' : 'NO', K.irrA?.[i.k] ? fx(i.phi, 2) : '—']).concat([['', '<b>φa</b>', '', `<b>${fx(Rk.phiA, 2)}</b>`]]), 'Irregularidades en altura (Tabla A.3-7)');
-    irrTxt(Combos.IRR_A);
-    H(3, 'Coeficiente de disipación de energía R');
-    if(Rk.dos){
-      out(`<p class="m-eq">Rx = φa · φp · φr · R0x = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0, 1)} = <b>${fx(Rk.Rx, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
-      out(`<p class="m-eq">Ry = φa · φp · φr · R0y = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0y, 1)} = <b>${fx(Rk.Ry, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
-      tabla(['Dirección', 'Sistema', 'R0', 'Ω0', 'φa', 'φp', 'φr', 'R'], [['X', esc(Rk.sis.n), fx(Rk.R0, 1), fx(Rk.Om0x, 1), fx(Rk.phiA, 2), fx(Rk.phiP, 2), fx(Rk.phiR, 2), `<b>${fx(Rk.Rx, 2)}</b>`],
-        ['Y', esc(Rk.sisY.n), fx(Rk.R0y, 1), fx(Rk.Om0y, 1), fx(Rk.phiA, 2), fx(Rk.phiP, 2), fx(Rk.phiR, 2), `<b>${fx(Rk.Ry, 2)}</b>`]], 'Coeficiente de disipación de energía por dirección');
-    } else out(`<p class="m-eq">R = φa · φp · φr · R0 = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0, 1)} = <b>${fx(Rk.R, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
-  }
-
-  // ══ 8. Combinaciones ══
-  H(1, 'Combinaciones de carga');
-  if(RK){
-    const act = RK.activas.filter(c => ['Resistencia', 'Impacto', 'Otras'].includes(c.grupo));
-    H(2, 'Combinaciones para el diseño por resistencia');
-    T('comb', 'Las combinaciones de carga para el diseño por resistencia se toman de B.2.4.2 de la NSR-10. La carga viva de la cubierta se representa con Lr.');
-    tabla(['Nombre', 'Combinación', 'Referencia'], act.map(c => [esc(c.id), esc(c.txt), esc(c.ref)]), 'Combinaciones de carga para el diseño por resistencia');
-    out(`<p class="m-eq">D = carga muerta · Lr = carga viva de cubierta · W = viento${ctx.sismo && Rk?.R ? (Rk.dos ? ` · E = fuerzas sísmicas reducidas de diseño: en la dirección X, E = Fs/Rx = ${fx(1 / Rk.Rx, 3)}·Fs; en la dirección Y, E = Fs/Ry = ${fx(1 / Rk.Ry, 3)}·Fs` : ` · E = fuerzas sísmicas reducidas de diseño, E = Fs/R = ${fx(1 / Rk.R, 3)}·Fs`) : ''}${K?.impacto ? ' · IMP = impacto vehicular' : ''}</p>`);
-    // Sismo por componentes y envolventes, y servicio (pedido de Amo 21-nov: que se vea cómo se arma E y con qué se revisan derivas y deflexiones)
-    const grp = n => RK.activas.filter(c => c.grupo === n), comp = grp('Sismo: componentes'), env = grp('Sismo: envolventes'), serv = grp('Servicio');
-    if(ctx.sismo && comp.length){
-      H(2, 'Fuerzas sísmicas: componentes y envolventes');
-      T('comb.sis', 'Las fuerzas sísmicas se combinan según A.3.6.3: en cada dirección se toma el 100 % de las fuerzas en esa dirección más el 30 % de las de la dirección perpendicular, con la torsión accidental (T) en los dos sentidos. Así se obtienen 8 componentes en cada dirección, sin dividir por R:');
-      if(Rk?.dif && K.ortoR && K.metodoE !== 'lineal') T('comb.aj', `Como cada dirección tiene su propio coeficiente R, el 30 % de la dirección perpendicular se multiplica por la relación entre los coeficientes (0.3 × Rx/Ry = ${fx(0.3 * Rk.Rx / Rk.Ry, 3)} en las componentes de X y 0.3 × Ry/Rx = ${fx(0.3 * Rk.Ry / Rk.Rx, 3)} en las de Y), de modo que, al reducir cada envolvente por el R de su dirección, cada parte queda dividida por el coeficiente de su propio sistema.`);
-      const sx = comp.filter(c => c.dir === 'X' || /^SX/.test(c.id)), sy = comp.filter(c => c.dir === 'Y' || /^SY/.test(c.id)), n = Math.max(sx.length, sy.length);
-      tabla(['Sismo en X', '', 'Sismo en Y', ''], Array.from({ length:n }, (_, i) => [esc(sx[i]?.id || ''), esc(sx[i]?.txt || ''), esc(sy[i]?.id || ''), esc(sy[i]?.txt || '')]), 'Componentes de las fuerzas sísmicas (A.3.6.3)');
-      if(env.length){
-        T('comb.env', `Con ellas se forman ${env.length === 1 ? 'una envolvente, que toma' : 'dos envolventes, que toman'} en cada elemento el valor más desfavorable de sus 8 componentes:`);
-        const usa = (i) => { const d = i === 0 ? 'X' : 'Y', us = act.filter(c => new RegExp(d + '$').test(c.id) && /E/.test(c.txt)).map(c => c.id); return `Derivas, torsión${us.length ? ` y, dividida por ${Rk?.dos ? 'R' + d.toLowerCase() : 'R'}, las combinaciones ${us.join(' y ')}` : ''}`; };
-        tabla(['Nombre', 'Contiene', 'Se usa para'], env.map((c, i) => [esc(c.id), esc(c.txt), usa(i)]), 'Envolventes de las fuerzas sísmicas');
-        T('comb.der', 'Las derivas (capítulo 9) se revisan con las envolventes sin dividir por R, como exige A.6.');
-      }
-    }
-    if(serv.length){
-      H(2, 'Combinaciones de servicio');
-      T('comb.serv', 'Para revisar las deflexiones de los elementos se usan las combinaciones de servicio de B.2.3 de la NSR-10:');
-      tabla(['Nombre', 'Combinación', 'Referencia'], serv.map(c => [esc(c.id), esc(c.txt), esc(c.ref)]), 'Combinaciones de servicio');
-    }
-  } else T('comb.no', 'Las combinaciones se definen en el paso «Combinaciones».');
+  memCap78(k, ctx, sisN);
 
   // ══ 9. Análisis y diseño ══
   H(1, 'Análisis y diseño estructural');
@@ -359,7 +285,97 @@ function memDoc(ctx, ed){
 
   // ══ 10. Anexos ══
   out(`<div class="m-anx">`); H(1, 'Anexos'); out(`</div>`);
-  return { html, toc, tabs, figs, caps };
+  return k.fin();
+}
+// Evaluación de la carga sísmica (parámetros, espectro, FHE y torsión); op.extra reemplaza la torsión (concreto: distribución por nivel)
+function memSismo(k, ctx, op){
+  const { H, T, tabla, fig, ver } = k, RB = ctx.RB, f = ctx.f, mun = f.mun || '', dep = f.depto || '';
+  H(3, 'Evaluación de la carga sísmica');
+  if(!ctx.sismo){ T('sis.no', ctx.B?.texto || TXT_SIN_SISMO); }
+  else if(RB?.ok){
+    const p = RB.p, mm = window.NSR_SISMO && ctx.B.munCode ? NSR_SISMO.mun.find(x => x.c === ctx.B.munCode) : null;
+    H(4, 'Parámetros sísmicos');
+    T('sis.par', `Los coeficientes de aceleración Aa y Av se toman del Apéndice A-4 de la NSR-10 para ${mm ? mm.n : (mun || 'el municipio del proyecto')}. Con el perfil de suelo tipo ${ctx.B.suelo || 'D'} se obtienen los coeficientes de amplificación Fa y Fv de las Tablas A.2.4-3 y A.2.4-4, interpolando linealmente cuando es necesario.`);
+    tabla(['Municipio', 'Aa', 'Av', 'Zona de amenaza', 'Suelo', 'Fa', 'Fv', 'I'], [[esc(mm?.n || mun || '—'), fx(p.Aa, 2), fx(p.Av, 2), esc(mm?.z || '—'), esc(ctx.B.suelo || 'D'), fx(p.Fa, 2), fx(p.Fv, 2), fx(p.I, 2)]], `Parámetros sísmicos para ${mm?.n || mun || 'el proyecto'}`);
+    if(typeof svgMapaSismo === 'function' && window.NSR_SISMO) fig('mapaAa', 'Mapa de valores de Aa por municipio (Figura A.2.3-2)', svgMapaSismo({ ...ctx.B, mapa:'aa' }, true));
+    H(4, 'Espectro de diseño');
+    fig('espectro', 'Espectro elástico de aceleraciones de diseño (Figura A.2.6-1)', svgEspectro(RB, true));
+    tabla(['To [s]', 'Tc [s]', 'TL [s]', 'Ct', 'α', 'h [m]', 'Ta [s]', 'Cu', 'Cu·Ta [s]'], [[fx(p.To, 3), fx(p.Tc, 3), fx(p.TL, 2), fx(RB.sis.Ct, 3), fx(RB.sis.a, 2), fx(RB.h, 2), fx(RB.Ta, 3), fx(RB.Cu, 3), fx(RB.CuTa, 3)]], 'Periodos del espectro y periodo aproximado de la estructura');
+    ver('B');
+    H(4, 'Fuerza horizontal equivalente');
+    tabla(['Dirección', 'T [s]', 'Sa [g]', 'W [kN]', 'k', 'Vs [kN]'], [['X', fx(RB.tx.T, 3), fx(RB.tx.Sa, 4), fx(RB.W, 2), fx(RB.tx.k, 2), fx(RB.tx.Vs, 2)], ['Y', fx(RB.ty.T, 3), fx(RB.ty.Sa, 4), fx(RB.W, 2), fx(RB.ty.k, 2), fx(RB.ty.Vs, 2)]], 'Cálculo de la fuerza horizontal equivalente (Ec. A.4.3-1, Vs = Sa·W)');
+    if(op.extra) op.extra(); else {
+    H(4, 'Torsión accidental');
+    T('sis.tor', 'Se incluyen los efectos de torsión accidental producidos por la incertidumbre en la posición de la masa: el momento torsional se obtiene con una excentricidad del 5 % de la dimensión de la estructura perpendicular a la dirección de la fuerza (A.3.6.7.1).');
+    tabla(['Dirección de la fuerza', 'Vs [kN]', 'Excentricidad', 'Dimensión perpendicular [m]', 'Mt [kN·m]'], [['X', fx(RB.tx.Vs, 2), fx(RB.e, 2), fx(RB.dimY, 2), fx(RB.MtX, 3)], ['Y', fx(RB.ty.Vs, 2), fx(RB.e, 2), fx(RB.dimX, 2), fx(RB.MtY, 3)]], 'Momentos de torsión accidental'); }
+    ver('B');
+  } else T('sis.falta', 'Faltan los datos del análisis sísmico (Anexo B).');
+}
+// Capítulos 7 (R e irregularidades) y 8 (combinaciones): los mismos en la memoria metálica y en la de concreto
+function memCap78(k, ctx, sisN){
+  const { H, T, tabla, fig, out } = k, K = ctx.K, RK = ctx.RK, Rk = RK?.R;
+  // ══ 7. Disipación de energía ══
+  H(1, 'Coeficiente de disipación de energía');
+  if(!ctx.sismo || !Rk) T('r.no', 'El alcance no incluye la evaluación sísmica; no se calcula el coeficiente de disipación de energía.');
+  else {
+    const minus = t => t.charAt(0).toLowerCase() + t.slice(1), tb = sx => sx.tab ? ` (Tabla ${sx.tab})` : '';
+    if(Rk.dos) T('r.txt', `La estructura emplea un sistema distinto en cada dirección principal (NSR-10 A.3.2), y cada dirección se diseña con el coeficiente de su sistema. En la dirección X el sistema es de ${minus(Rk.sis.n)}, con R0 = ${fx(Rk.R0, 1)} y Ω0 = ${fx(Rk.Om0x, 1)}${tb(Rk.sis)}. En la dirección Y es de ${minus(Rk.sisY.n)}, con R0 = ${fx(Rk.R0y, 1)} y Ω0 = ${fx(Rk.Om0y, 1)}${tb(Rk.sisY)}. Los elementos comunes a los dos sistemas cumplen los requisitos de la capacidad de disipación de energía más exigente.`);
+    else T('r.txt', `El sistema estructural es de ${minus(sisN)}; el coeficiente básico de disipación de energía es R0 = ${fx(Rk.R0, 1)}${Rk.sis?.tab ? ` (Tabla ${Rk.sis.tab})` : ' (Tabla A.3-3)'}.`);
+    H(2, 'Irregularidades de la estructura');
+    H(3, 'Redundancia');
+    tabla(['Irregularidad', 'Sí / No', 'φr'], [['Ausencia de redundancia', K.redundante === false ? 'SÍ' : 'NO', fx(Rk.phiR, 2)]], 'Irregularidad por redundancia (A.3.3.8)');
+    if(K.redCalc) T('r.red', K.redCalc);
+    if(K.redImg) fig('red', 'Revisión de la redundancia de la estructura', ctx.urlsRed ? `<img src="${esc(ctx.urlsRed)}" alt=""/>` : '');
+    H(3, 'Irregularidades en planta');
+    tabla(['', 'Irregularidad', 'Sí / No', 'φp'], Combos.IRR_P.map(i => [i.k, esc(i.n), K.irrP?.[i.k] ? 'SÍ' : 'NO', K.irrP?.[i.k] ? fx(i.phi, 2) : '—']).concat([['', '<b>φp</b>', '', `<b>${fx(Rk.phiP, 2)}</b>`]]), 'Irregularidades en planta (Tabla A.3-6)');
+    const IRm = Combos.irregularidades ? Combos.irregularidades(K) : {};
+    const irrTxt = lista => { const vistos = new Set(); lista.forEach(i => { const g = Combos.GRUPO_IRR?.[i.k];
+      if(g && IRm[g] && !vistos.has(g)){ vistos.add(g); out(`<p><b>${esc(g === '1A' ? '1aA / 1bA' : g === '5A' ? '5aA / 5bA' : g)}.</b> ${esc(IRm[g].txt)}</p>`);
+        if(IRm[g].filas) tabla(IRm[g].cols, IRm[g].filas.map(f => f.map(x => esc(x))), `Revisión de la irregularidad ${g === '1A' ? '1aA / 1bA' : g === '5A' ? '5aA / 5bA' : g}`); }
+      if(K.notasIrr?.[i.k]) out(`<p><b>${esc(i.k)}.</b> ${esc(K.notasIrr[i.k])}</p>`); }); };
+    irrTxt(Combos.IRR_P);
+    H(3, 'Irregularidades en altura');
+    tabla(['', 'Irregularidad', 'Sí / No', 'φa'], Combos.IRR_A.map(i => [i.k, esc(i.n), K.irrA?.[i.k] ? 'SÍ' : 'NO', K.irrA?.[i.k] ? fx(i.phi, 2) : '—']).concat([['', '<b>φa</b>', '', `<b>${fx(Rk.phiA, 2)}</b>`]]), 'Irregularidades en altura (Tabla A.3-7)');
+    irrTxt(Combos.IRR_A);
+    H(3, 'Coeficiente de disipación de energía R');
+    if(Rk.dos){
+      out(`<p class="m-eq">Rx = φa · φp · φr · R0x = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0, 1)} = <b>${fx(Rk.Rx, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
+      out(`<p class="m-eq">Ry = φa · φp · φr · R0y = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0y, 1)} = <b>${fx(Rk.Ry, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
+      tabla(['Dirección', 'Sistema', 'R0', 'Ω0', 'φa', 'φp', 'φr', 'R'], [['X', esc(Rk.sis.n), fx(Rk.R0, 1), fx(Rk.Om0x, 1), fx(Rk.phiA, 2), fx(Rk.phiP, 2), fx(Rk.phiR, 2), `<b>${fx(Rk.Rx, 2)}</b>`],
+        ['Y', esc(Rk.sisY.n), fx(Rk.R0y, 1), fx(Rk.Om0y, 1), fx(Rk.phiA, 2), fx(Rk.phiP, 2), fx(Rk.phiR, 2), `<b>${fx(Rk.Ry, 2)}</b>`]], 'Coeficiente de disipación de energía por dirección');
+    } else out(`<p class="m-eq">R = φa · φp · φr · R0 = ${fx(Rk.phiA, 2)} × ${fx(Rk.phiP, 2)} × ${fx(Rk.phiR, 2)} × ${fx(Rk.R0, 1)} = <b>${fx(Rk.R, 2)}</b> &nbsp;(Ec. A.3.3-1)</p>`);
+  }
+
+  // ══ 8. Combinaciones ══
+  H(1, 'Combinaciones de carga');
+  if(RK){
+    const act = RK.activas.filter(c => ['Resistencia', 'Impacto', 'Otras'].includes(c.grupo));
+    H(2, 'Combinaciones para el diseño por resistencia');
+    T('comb', `Las combinaciones de carga para el diseño por resistencia se toman de B.2.4.2 de la NSR-10. ${K?.conL ? 'La carga viva de los entrepisos se representa con L y la de la cubierta con Lr.' : 'La carga viva de la cubierta se representa con Lr.'}`);
+    tabla(['Nombre', 'Combinación', 'Referencia'], act.map(c => [esc(c.id), esc(c.txt), esc(c.ref)]), 'Combinaciones de carga para el diseño por resistencia');
+    out(`<p class="m-eq">D = carga muerta${K?.conL ? ' · L = carga viva de entrepiso' : ''} · Lr = carga viva de cubierta${K?.conW === false ? '' : ' · W = viento'}${ctx.sismo && Rk?.R ? (Rk.dos ? ` · E = fuerzas sísmicas reducidas de diseño: en la dirección X, E = Fs/Rx = ${fx(1 / Rk.Rx, 3)}·Fs; en la dirección Y, E = Fs/Ry = ${fx(1 / Rk.Ry, 3)}·Fs` : ` · E = fuerzas sísmicas reducidas de diseño, E = Fs/R = ${fx(1 / Rk.R, 3)}·Fs`) : ''}${K?.impacto ? ' · IMP = impacto vehicular' : ''}</p>`);
+    // Sismo por componentes y envolventes, y servicio (pedido de Amo 21-nov: que se vea cómo se arma E y con qué se revisan derivas y deflexiones)
+    const grp = n => RK.activas.filter(c => c.grupo === n), comp = grp('Sismo: componentes'), env = grp('Sismo: envolventes'), serv = grp('Servicio');
+    if(ctx.sismo && comp.length){
+      H(2, 'Fuerzas sísmicas: componentes y envolventes');
+      T('comb.sis', 'Las fuerzas sísmicas se combinan según A.3.6.3: en cada dirección se toma el 100 % de las fuerzas en esa dirección más el 30 % de las de la dirección perpendicular, con la torsión accidental (T) en los dos sentidos. Así se obtienen 8 componentes en cada dirección, sin dividir por R:');
+      if(Rk?.dif && K.ortoR && K.metodoE !== 'lineal') T('comb.aj', `Como cada dirección tiene su propio coeficiente R, el 30 % de la dirección perpendicular se multiplica por la relación entre los coeficientes (0.3 × Rx/Ry = ${fx(0.3 * Rk.Rx / Rk.Ry, 3)} en las componentes de X y 0.3 × Ry/Rx = ${fx(0.3 * Rk.Ry / Rk.Rx, 3)} en las de Y), de modo que, al reducir cada envolvente por el R de su dirección, cada parte queda dividida por el coeficiente de su propio sistema.`);
+      const sx = comp.filter(c => c.dir === 'X' || /^SX/.test(c.id)), sy = comp.filter(c => c.dir === 'Y' || /^SY/.test(c.id)), n = Math.max(sx.length, sy.length);
+      tabla(['Sismo en X', '', 'Sismo en Y', ''], Array.from({ length:n }, (_, i) => [esc(sx[i]?.id || ''), esc(sx[i]?.txt || ''), esc(sy[i]?.id || ''), esc(sy[i]?.txt || '')]), 'Componentes de las fuerzas sísmicas (A.3.6.3)');
+      if(env.length){
+        T('comb.env', `Con ellas se forman ${env.length === 1 ? 'una envolvente, que toma' : 'dos envolventes, que toman'} en cada elemento el valor más desfavorable de sus 8 componentes:`);
+        const usa = (i) => { const d = i === 0 ? 'X' : 'Y', us = act.filter(c => new RegExp(d + '$').test(c.id) && /E/.test(c.txt)).map(c => c.id); return `Derivas, torsión${us.length ? ` y, dividida por ${Rk?.dos ? 'R' + d.toLowerCase() : 'R'}, las combinaciones ${us.join(' y ')}` : ''}`; };
+        tabla(['Nombre', 'Contiene', 'Se usa para'], env.map((c, i) => [esc(c.id), esc(c.txt), usa(i)]), 'Envolventes de las fuerzas sísmicas');
+        T('comb.der', 'Las derivas (capítulo 9) se revisan con las envolventes sin dividir por R, como exige A.6.');
+      }
+    }
+    if(serv.length){
+      H(2, 'Combinaciones de servicio');
+      T('comb.serv', 'Para revisar las deflexiones de los elementos se usan las combinaciones de servicio de B.2.3 de la NSR-10:');
+      tabla(['Nombre', 'Combinación', 'Referencia'], serv.map(c => [esc(c.id), esc(c.txt), esc(c.ref)]), 'Combinaciones de servicio');
+    }
+  } else T('comb.no', 'Las combinaciones se definen en el paso «Combinaciones».');
+
 }
 // Descripción automática de cada conexión (como en la memoria de Amo)
 function descCon(c, D, I){
@@ -372,12 +388,12 @@ function descCon(c, D, I){
 // ═══ Pantalla ═══
 async function paneMemoria(){
   pane('<p class="muted">Armando la memoria con los datos de los anexos…</p>');
-  let ctx; try{ ctx = await ctxMemoria(); }catch(e){ err(e, 'No se pudo armar la memoria'); return; }
+  let ctx; try{ ctx = S.m.tipo === 'concreto' ? await ctxMemoriaCon() : await ctxMemoria(); }catch(e){ err(e, 'No se pudo armar la memoria'); return; }
   if(S.paso !== 'MG') return;
   const M = ctx.M; if(ctx.K?.redImg) ctx.urlsRed = await urlDe(ctx.K.redImg);
-  const doc = memDoc(ctx, true), dat = M.dat, ro_ = esIng() ? '' : 'disabled';
+  const doc = (ctx.con ? memDocCon : memDoc)(ctx, true), dat = M.dat, ro_ = esIng() ? '' : 'disabled';
   const campos = {
-    1:`<div class="fg g4"><div class="f span2"><label>Uso proyectado</label><input data-md="uso" value="${esc(dat.uso || '')}" placeholder="${esc(ctx.f.uso || 'Cubierta para soporte de paneles solares')}" ${ro_}/></div>
+    1:`<div class="fg g4"><div class="f span2"><label>Uso proyectado</label><input data-md="uso" value="${esc(dat.uso || '')}" placeholder="${esc(ctx.f.uso || (ctx.con ? 'Edificación' : 'Cubierta para soporte de paneles solares'))}" ${ro_}/></div>
       <div class="f"><label>Zona</label><select data-md="zona" ${ro_}><option value="urbana" ${dat.zona !== 'rural' ? 'selected' : ''}>Urbana</option><option value="rural" ${dat.zona === 'rural' ? 'selected' : ''}>Rural</option></select></div>
       <div class="f"><label>Número de pisos</label><input data-md="nPisos" inputmode="numeric" value="${esc(dat.nPisos || '')}" placeholder="1" ${ro_}/></div></div>`,
     3:`<div class="fg g4"><div class="f"><label>Ejes literales</label><input data-md="ejesL" value="${esc(dat.ejesL || '')}" placeholder="A – C" ${ro_}/></div><div class="f"><label>Ejes numerales</label><input data-md="ejesN" value="${esc(dat.ejesN || '')}" placeholder="1 – 5" ${ro_}/></div></div>`,
@@ -416,7 +432,7 @@ function activarMemoria(M){
 
 // ═══ Impresión: cuerpo de la memoria (lo usa «Imprimir memoria completa») ═══
 async function htmlMemoria(){
-  const ctx = await ctxMemoria(); if(ctx.K?.redImg) ctx.urlsRed = await urlDe(ctx.K.redImg);
-  const d = memDoc(ctx, false);
+  const ctx = S.m.tipo === 'concreto' ? await ctxMemoriaCon() : await ctxMemoria(); if(ctx.K?.redImg) ctx.urlsRed = await urlDe(ctx.K.redImg);
+  const d = (ctx.con ? memDocCon : memDoc)(ctx, false);
   return { html:`<div class="doc-blk ax m-doc">${d.html}</div>`, toc:d.toc, tabs:d.tabs, figs:d.figs };
 }
