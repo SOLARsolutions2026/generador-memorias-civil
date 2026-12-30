@@ -542,3 +542,76 @@ function activarCA(X){
   $$('[data-caodel]').forEach(b => b.onclick = () => { v.otros.splice(+b.dataset.caodel, 1); g(); paneConcretoCA(); });
   on('#caLosaMod', e => { X.losaMod = e.target.checked; g(); paneConcretoCA(); }, 'onchange');
 }
+
+// ═══ Impresión del Anexo A del pórtico de concreto (30-dic): mismo orden de las pestañas ═══
+// A-1 método · A-2 carga muerta por nivel (lo común, corte, zonas, muros, elementos aparte) · A-3 carga viva · A-4 peso propio del modelo
+// A-5 cargas para el modelo · A-6 revisión de las losas con las tablas del fabricante · A-7 peso sísmico por nivel
+async function imprimirCA(){
+  const X = datosCA(); if(!X.niv.length) return toast('No hay niveles para imprimir.');
+  $('#print-area').innerHTML = anexoCAPrintHTML(X);
+  await document.fonts.ready; imprimirConMargen(`${S.m.consecutivo}_ANEXO_A`);
+}
+function anexoCAPrintHTML(X){
+  const m = S.m, f = m.ficha, c = S.cfg, L = 'A', mod = usaModeloCA(X), RS = resumenCA(X);
+  const fecha = f.fecha ? new Date(f.fecha + 'T12:00').toLocaleDateString('es-CO', { month:'long', year:'numeric' }) : '';
+  const tb = (cab, filas, tot) => `<table class="ax-tb"><thead><tr>${cab.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${filas.map(r => `<tr>${r.map((x, i) => `<td class="${i ? 'c' : ''}">${x}</td>`).join('')}</tr>`).join('')}${tot ? `<tr class="tot">${tot.map((x, i) => `<td class="${i ? 'c' : ''}">${x}</td>`).join('')}</tr>` : ''}</tbody></table>`;
+  const niv = [...X.niv].sort((a, b) => nCA(b.z) - nCA(a.z));
+  const nomL = (lst, k) => (lst.find(o => o[0] === (k || '')) || lst[0])[1];
+  let n = 0, h = '';
+  // A-1
+  h += `<section><div class="ax-hd"><div class="ax-t">ANEXO ${L} - AVALÚO DE CARGAS</div><div class="ax-n">NSR-10 Título B (B.3 y B.4)</div><div class="ax-n2">Pórtico de concreto reforzado · cargas por nivel</div>
+      <table class="ax-id"><tr><td><b>Proyecto:</b></td><td>${esc(f.proyecto || m.titulo || '')}</td><td><b>Ingeniero:</b></td><td>${esc((c.nombre_firma || '').replace(/^ING\.\s*/, ''))}</td></tr>
+      <tr><td><b>Proyecto No.:</b></td><td>${esc(m.consecutivo)}</td><td><b>Fecha:</b></td><td>${esc(fecha)}</td></tr></table></div>
+    <h3>${L}-${++n} Método</h3>
+    <p>Las cargas se evalúan por nivel. Cada nivel tiene un piso común (losa, acabado, mortero de nivelación, otras cargas y cielo raso) y se divide en zonas con su propia carga viva según el uso (Tabla B.4.2.1-1). La carga muerta de cada zona es la del piso común, más el cielo raso si lo tiene, más los muros que soporta (metros lineales × alto × peso por metro cuadrado de muro, repartidos en el área de la zona) y otras cargas muertas propias. Para el peso sísmico los muros se toman completos en el nivel que los sostiene; el nivel de la base no entra en el peso sísmico.</p>
+    ${tb(['Dato', 'Valor'], [['Peso unitario del concreto', `${fCA(G_CONC, 1)} kN/m³`], ['Peso unitario del mortero', `${fCA(nCA(X.gm || 22), 1)} kN/m³`], ['Niveles', `${X.niv.length} (${RS.filas.length} con peso sísmico)`]])}</section>`;
+  // A-2 muerta
+  h += `<section class="ax-cont"><h3>${L}-${++n} Carga muerta por nivel</h3>`;
+  const nM = n;
+  niv.forEach((v, k) => { const cc = v.com, C = comunCA(X, cc), R = nivelCA(X, v, RS.PP);
+    const filasCom = [[`Losa: ${esc(C.losaN)}${cc.losa === 'maciza' ? ` de ${fCA(nCA(cc.e) * 1000, 0)} mm` : cc.losa === 'deck' ? ` h ${esc(cc.hd || 100)} mm` : ''}`, fCA(C.losa)],
+      [`Acabado: ${esc(cc.acab === 'propia' ? 'baldosa propia' : nomL(ACABADOS_CA, cc.acab))}`, fCA(C.acab)]];
+    if(C.mort) filasCom.push([`Mortero de nivelación ${esc(cc.mort)} mm`, fCA(C.mort)]);
+    if(C.otras) filasCom.push(['Otras cargas muertas', fCA(C.otras)]);
+    h += `<div class="ax-cont"><h4>${L}-${nM}.${k + 1} ${esc(v.n)} — cota +${fCA(nCA(v.z))} m${nCA(v.z) > 0 ? '' : ' (base)'}</h4>
+      <div class="ax-mapas" style="grid-template-columns:1fr 1.2fr;align-items:start"><div>${tb(['Piso común', 'kN/m²'], filasCom, ['Total del piso común', `<b>${fCA(C.base)}</b>`])}
+        <p>Cielo raso: ${esc(nomL(CIELOS_CA, cc.cielo))} = ${fCA(C.cielo)} kN/m² (solo en las zonas que lo tienen).</p></div>
+        <figure>${svgCapasCA(X, cc)}<figcaption>Corte del piso (referencia, sin escala)</figcaption></figure></div>
+      ${tb(['Zona', 'Área [m²]', 'Piso [kN/m²]', 'Cielo raso', 'Muros [kN/m²]', 'Otra D [kN/m²]', 'D [kN/m²]', 'D·A [kN]'], v.zonas.map((z, i) => { const r = R.zs[i];
+        return [esc(z.n), fCA(r.A, 1), fCA(r.base) + (z.dl !== '' && z.dl != null ? ' *' : ''), r.ci ? fCA(r.ci) : '—', r.mu ? fCA(r.mu) : '—', r.dx ? fCA(r.dx) : '—', `<b>${fCA(r.D)}</b>`, fCA(r.D * r.A, 1)]; }),
+        ['Total', fCA(R.A, 1), '', '', '', '', '', `<b>${fCA(R.DA, 1)}</b>`])}
+      ${v.zonas.some(z => z.dl !== '' && z.dl != null) ? '<p class="ax-nota">* Zona con su propio piso (no usa el piso común).</p>' : ''}
+      ${v.zonas.filter(z => (z.muros || []).length).map(z => { const r = zonaCA(X, cc, z);
+        return `<p><b>Muros de ${esc(z.n)}</b>: ${fCA(r.kNm, 1)} kN ÷ ${fCA(r.A, 1)} m² = ${fCA(r.mu)} kN/m²</p>${tb(['Metros lineales', 'Alto [m]', 'Peso por m² de muro [kN/m²]', 'kN'], z.muros.map(mu => [fCA(nCA(mu.ml)), fCA(nCA(mu.h)), fCA(nCA(mu.w)), fCA(nCA(mu.ml) * nCA(mu.h) * nCA(mu.w), 1)]))}`; }).join('')}
+      ${v.otros.length ? `<p><b>Elementos aparte</b>${mod && v.otros.some(o => o.t === 'conc') ? ' (las vigas y columnas de concreto no se suman: el peso propio sale del modelo)' : ''}</p>
+        ${tb(['Elemento', 'Medidas', 'kN', '¿Va al modelo?'], v.otros.map(o => [esc(o.n) + (mod && o.t === 'conc' ? ' (no se suma)' : ''), o.t === 'conc' ? `${fCA(nCA(o.b))} × ${fCA(nCA(o.h))} × ${fCA(nCA(o.ml))} m × ${fCA(G_CONC, 0)} kN/m³` : `${fCA(nCA(o.cant), 0)} × ${fCA(nCA(o.pu))} kN`, fCA(otroKN(o), 1), o.mod ? 'Sí' : 'No']))}` : ''}</div>`; });
+  h += '</section>';
+  // A-3 viva
+  h += `<section class="ax-cont"><h3>${L}-${++n} Carga viva</h3><p>Carga viva por zona según el uso (NSR-10 Tabla B.4.2.1-1); en cubiertas, la viva de cubierta Lr.</p>
+    ${tb(['Nivel', 'Zona', 'Uso', 'Área [m²]', 'L [kN/m²]'], niv.flatMap(v => v.zonas.map((z, i) => [i ? '' : `<b>${esc(v.n)}</b>`, esc(z.n), esc(z.uso || ''), fCA(nCA(z.A), 1), `<b>${fCA(nCA(z.L))}</b>`])))}</section>`;
+  // A-4 peso propio del modelo
+  if(mod){ const PP = RS.PP;
+    h += `<section class="ax-cont"><h3>${L}-${++n} Peso propio de vigas y columnas (modelo)</h3>
+      <p>El peso propio de los elementos tipo pórtico se toma del modelo estructural (área de la sección × longitud × peso unitario del material). Las vigas se asignan a su nivel; las columnas ${{ mitad:'se reparten mitad al nivel de abajo y mitad al de arriba', abajo:'se asignan al nivel de abajo', arriba:'se asignan al nivel de arriba' }[X.colRep || 'mitad']}.</p>
+      ${tb(['Nivel', 'Sección', 'Función', 'Elementos', 'Longitud [m]', 'kN'], niv.flatMap(v => { const i = X.niv.indexOf(v), it = PP.it[i] || []; return it.map((o, j) => [j ? '' : `<b>${esc(v.n)}</b>`, esc(o.s), esc(o.fn + (o.parte ? ` (${o.parte})` : '')), o.n, fCA(o.L, 2), fCA(o.kNp, 1)]); }),
+        ['Total por niveles', '', '', '', '', `<b>${fCA(PP.niv.reduce((s, x) => s + x, 0), 1)}</b>`])}
+      ${PP.base ? `<p>A la base (no cuenta en el peso sísmico): ${fCA(PP.base, 1)} kN.</p>` : ''}${PP.sin ? `<p class="ax-nota">Sin nivel cercano: ${fCA(PP.sin, 1)} kN (revise las cotas de los niveles).</p>` : ''}</section>`; }
+  // A-5 cargas para el modelo
+  h += `<section class="ax-cont"><h3>${L}-${++n} Cargas para el modelo</h3>
+    <p>Carga muerta y viva por área que se asigna en el modelo a cada zona. La muerta no incluye el peso propio de vigas y columnas (lo calcula el ${esc(swNom())})${X.losaMod ? ' ni el de la losa' : ''}; los muros ya están repartidos en el área de cada zona.</p>
+    ${tb(['Nivel', 'Zona', 'Área [m²]', 'D [kN/m²]', 'L [kN/m²]', 'Uso'], niv.flatMap(v => [...v.zonas.map((z, i) => { const r = zonaCA(X, v.com, z); return [i ? '' : `<b>${esc(v.n)}</b> +${fCA(nCA(v.z))}`, esc(z.n), fCA(r.A, 1), `<b>${fCA(r.Dmod)}</b>`, `<b>${fCA(r.L)}</b>`, esc(z.uso || '')]; }),
+      ...v.otros.filter(o => o.mod).map(o => ['', esc(o.n), '', `${fCA(otroKN(o), 1)} kN`, '', 'puntual o repartida'])]))}</section>`;
+  // A-6 revisión de losas
+  const conRev = niv.filter(v => nCA(v.z) > 0 && ['colmena', 'placa', 'deck'].includes(v.com.losa));
+  if(conRev.length) h += `<section class="ax-cont"><h3>${L}-${++n} Revisión de las losas con la tabla del fabricante</h3>
+    ${conRev.map(v => `<h4>${esc(v.n)}</h4>${losaRevHTML(X, v).replace(/<h4 class="sub"[^>]*>/, '<p><b>').replace('</h4>', '</b></p>').replace(/<table class="t">/g, '<table class="ax-tb">')
+      .replace(/<span class="pill ok">Cumple<\/span>/g, 'Cumple').replace(/<span class="pill no">([^<]*)<\/span>/g, '<b>$1</b>').replace(/<div class="aviso">([\s\S]*?)<\/div>/g, '<p class="ax-nota">$1</p>').replace(/<div class="hint">([\s\S]*?)<\/div>/g, '<p>$1</p>')}`).join('')}</section>`;
+  // A-7 peso sísmico
+  h += `<section class="ax-cont"><h3>${L}-${++n} Peso sísmico por nivel</h3>
+    <p>W de cada nivel = Σ (D de la zona × área) + elementos aparte${mod ? ' + peso propio de vigas y columnas del modelo' : ''}. Cvx con k = 1 solo como referencia: el Anexo B lo recalcula con el periodo de la estructura.</p>
+    ${tb(['Nivel', 'h [m]', 'Muerta zonas [kN]', 'Aparte [kN]', ...(mod ? ['Peso propio [kN]'] : []), 'W [kN]', 'W·h [kN·m]', 'Cvx (k = 1)'],
+      RS.filas.map(fl => [esc(fl.v.n), fCA(nCA(fl.v.z)), fCA(fl.r.DA, 1), fCA(fl.r.ot, 1), ...(mod ? [fCA(fl.r.pp, 1)] : []), `<b>${fCA(fl.r.W, 1)}</b>`, fCA(fl.r.W * nCA(fl.v.z), 0), fCA(fl.cvx, 3)]),
+      ['Total', '', '', '', ...(mod ? [''] : []), `<b>${fCA(RS.W, 1)}</b>`, fCA(RS.sWh, 0), ''])}
+    <div class="ax-box">Peso sísmico total W = ${fCA(RS.W, 1)} kN</div></section>`;
+  return `<div class="ax">${h}</div>`;
+}
