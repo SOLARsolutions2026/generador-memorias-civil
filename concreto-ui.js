@@ -299,6 +299,7 @@ const STEPS_CON = () => [...STEPS.filter(s => ['ficha','revisiones','portada'].i
   { id:'K', ph:'Cálculos', n:'∑', t:'Combinaciones', s:'Irregularidades y NSR-10 B.2' },
   { id:'C', ph:'Cálculos', n:'C', t:'Anexo C — Modelo', s:'Modelo, fuerzas y derivas por piso' },
   { id:'DV', ph:'Cálculos', n:'D', t:'Anexo D — Elementos', s:'Zapatas, amarres, columnas, vigas, entrepisos y metálicos' },
+  { id:'EN', ph:'Cálculos', n:'E', t:'Anexo E — Nudos', s:'Columna fuerte – viga débil y cortante del nudo' },
   ...(cubCorreasCon() ? [{ id:'R', ph:'Cálculos', n:'R', t:'Cubierta — correas', s:'Verificación de correas de la cubierta liviana' }] : [])];
 // Cubierta liviana (31-dic, maqueta aprobada por Amo): el paso de correas aparece si algún entrepiso de cubierta se revisa con correas
 function cubCorreasCon(){

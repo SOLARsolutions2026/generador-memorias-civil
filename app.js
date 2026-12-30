@@ -599,6 +599,7 @@ function estadoPaso(s){
   if(s.id === 'P') return estadoPanelesP();
   if(s.id === 'CA') return estadoConcretoCA();
   if(s.id === 'DV') return estadoVigasC();
+  if(s.id === 'EN') return estadoNudos();
   if(s.id === 'portada' && ['revision','verificacion','paneles'].includes(S.m.tipo)) return S.m.estado === 'wip' ? 'wip' : 'ok';
   if(s.id === 'revisiones') return S.revs.length ? 'ok' : 'wip';
   if(s.id === 'MG') return S.m.anexos?.M ? 'wip' : '';
@@ -607,9 +608,9 @@ function estadoPaso(s){
   return ANEXOS_LISTO[s.id] ? estadoAnexo(s.id) : '';
 }
 // Botones de la cabecera de cada anexo: «Imprimir anexo» y «Marcar terminado» (siempre arriba, en el mismo sitio)
-const IMPRIME = { P:() => imprimirPaneles(), A:() => imprimirA(), B:() => imprimirB(), C:() => imprimirC(datosC()), D:() => imprimirD(), DV:() => imprimirD(), CA:() => imprimirCA(), E:() => imprimirE() };
+const IMPRIME = { P:() => imprimirPaneles(), A:() => imprimirA(), B:() => imprimirB(), C:() => imprimirC(datosC()), D:() => imprimirD(), DV:() => imprimirD(), CA:() => imprimirCA(), E:() => imprimirE(), EN:() => imprimirNudosC() };
 function puedeImprimir(id){ const an = S.m?.anexos || {};
-  return id === 'A' ? true : id === 'B' ? an.B?.aplica !== false : id === 'C' ? !!an.C?.modelo : id === 'CA' ? !!an.CA?.niv?.length : id === 'D' || id === 'DV' ? ['met','zap','ped'].some(k => an.D?.[k]?.length) || ['vigas','cols','ama','ent'].some(k => an.DC?.[k]?.length) : id === 'E' ? !!an.E?.con?.length : id === 'P' ? !!an.P?.res : false; }
+  return id === 'EN' ? !!(an.DC?.cols?.length && an.DC?.vigas?.length) : id === 'A' ? true : id === 'B' ? an.B?.aplica !== false : id === 'C' ? !!an.C?.modelo : id === 'CA' ? !!an.CA?.niv?.length : id === 'D' || id === 'DV' ? ['met','zap','ped'].some(k => an.D?.[k]?.length) || ['vigas','cols','ama','ent'].some(k => an.DC?.[k]?.length) : id === 'E' ? !!an.E?.con?.length : id === 'P' ? !!an.P?.res : false; }
 function pintarListo(){
   const box = $('#hdActs'); if(!box || !S.m) return;
   // puntos de la barra lateral
@@ -691,6 +692,7 @@ R(){ renderRevision(); },
 P(){ panePaneles(); },
 CA(){ paneConcretoCA(); },
 DV(){ paneAnexoD(); },
+EN(){ paneNudosC(); },
 A(){ paneAnexoA(); },
 B(){ paneAnexoB(); },
 K(){ paneCombos(); },

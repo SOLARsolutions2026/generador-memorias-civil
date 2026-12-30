@@ -43,12 +43,12 @@ async function crearVC(){
     let v = X.vigas.find(q => q.key === w.key);
     if(v){ act++;
       const nv = (v.dem || []).length !== w.dem.length;
-      Object.assign(v, { ubic:w.ubic, nivel:w.nivel, nivelId:w.nivelId, z:w.z, dir:w.dir, sec:w.sec, frames:w.frames, dem:w.dem, fc:w.fc });
+      Object.assign(v, { ubic:w.ubic, nivel:w.nivel, nivelId:w.nivelId, z:w.z, dir:w.dir, sec:w.sec, frames:w.frames, dem:w.dem, fc:w.fc, aps:w.aps });
       if(String(v.b) === String(v.bM)) v.b = w.b; if(String(v.h) === String(v.hM)) v.h = w.h; v.bM = w.b; v.hM = w.h;
       if(nv){ v.vanos = w.dem.map((_, k) => v.vanos?.[k] || { supI:'', supD:'', infC:'', sA:'', sC:'' }); }
     } else { nuevas++;
       v = { id:'v' + Date.now().toString(36) + (++n), nom:`VG-${n}`, key:w.key, ubic:w.ubic, nivel:w.nivel, nivelId:w.nivelId, z:w.z, dir:w.dir, sec:w.sec,
-        bM:w.b, hM:w.h, b:w.b, h:w.h, fc:w.fc, frames:w.frames, dem:w.dem, sup:'', inf:'', s0:50, vanos:w.dem.map(() => ({ supI:'', supD:'', infC:'', sA:'', sC:'' })) };
+        bM:w.b, hM:w.h, b:w.b, h:w.h, fc:w.fc, frames:w.frames, dem:w.dem, aps:w.aps, sup:'', inf:'', s0:50, vanos:w.dem.map(() => ({ supI:'', supD:'', infC:'', sA:'', sC:'' })) };
       const P = VigasC.proponer(datosVigaVC(X, v), v.dem, sisVC(v)); if(P){ v.sup = P.sup; v.inf = P.inf; v.vanos = P.vanos; if(P.tor != null) v.tor = P.tor; }
       X.vigas.push(v); }
     calcVC(X, v);

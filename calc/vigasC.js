@@ -439,7 +439,8 @@ function leerVigas(texto, op = {}){
       const ubic = G && AC.ubicarTramo ? AC.ubicarTramo(G, [pA[0], pA[1], z], [pB[0], pB[1], z]) : '';
       vigas.push({ key:`${r2(g.z)}|${Math.round(g.an * 180 / Math.PI)}|${r2(g.off)}|${r2(ch.t0)}`, dir:Math.abs(g.ux) >= 0.707 ? 'X' : 'Y', nivel:niv.n, nivelId:niv.id, z:r2(g.z),
         ubic:ubic || `Línea a ${r2(g.off)} m`, sec:sNom, b:Math.round(S0.t2 * 1000), h:Math.round(S0.t3 * 1000), fc:fcM[S0.mat] || null,
-        frames:AC.rangos ? AC.rangos([...ids]) : [...ids].join(', '), nF:ids.size, dem, L:r2(ch.t1 - ch.t0) });
+        frames:AC.rangos ? AC.rangos([...ids]) : [...ids].join(', '), nF:ids.size, dem, L:r2(ch.t1 - ch.t0),
+        aps:ap.map(a => ({ x:Math.round(J[a.j][0] * 100) / 100, y:Math.round(J[a.j][1] * 100) / 100, col:a.col })) });
     }
   }
   vigas.sort((a, b) => b.z - a.z || a.dir.localeCompare(b.dir) || a.ubic.localeCompare(b.ubic, 'es', { numeric:true }));
